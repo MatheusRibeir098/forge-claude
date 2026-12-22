@@ -14,6 +14,7 @@
 #
 # Trata dois eventos com o mesmo script:
 #   PostToolUse → incrementa o contador e injeta o aviso (não pode bloquear)
+#   PostToolUseFailure → idem, para a chamada que falhou (o PostToolUse não dispara nela)
 #   PreToolUse  → nega a ferramenta acima do teto, forçando o retorno só em texto
 #                (dev e genérico: PARCIAL; scout: PARCIAL; tester: FALHOU se achou defeito,
 #                senão BLOQUEADO com "teto de turnos esgotado")
@@ -45,8 +46,22 @@
 # dela ao rtk: isso é do rtk-root.sh (saída 11 do Python, ver EXIT_SKIP_RTK).
 #
 # Chamadas `mcp__*` contam só para dev, tester e scout; outros agentes as ignoram.
+#
+# O matcher do hooks.json é `.*`: TODA ferramenta do subagente conta e, no teto, é negada
+# (Skill, Workflow, SendMessage, TodoWrite, Agent, ToolSearch...). Com um matcher parcial, o
+# agente no teto escapava pelas ferramentas que ficavam de fora.
+#
+# A regra "dev não sobe servidor nem navegador" NÃO mora aqui: é o guarda-dev-servidor.py.
 
 payload=$(cat)
+# Atalho barato: o matcher cobre TODAS as ferramentas, então a sessão-raiz (sem `agent_id` no
+# payload) passaria por dois `python3` em cada chamada só para ser ignorada. Sem a chave no
+# texto não há o que contar nem negar. Conferir a substring é seguro: se ela aparecer só
+# dentro de um comando da raiz, o caminho lento abaixo decide do mesmo jeito.
+case "$payload" in
+    *'"agent_id"'*) ;;
+    *) exit 0 ;;
+esac
 # rtk é opcional: usa $FORGE_RTK_BIN se definido, senão procura `rtk` no PATH, senão
 # degrada em silêncio (RTK_BIN fica vazio e a delegação lá embaixo simplesmente não roda —
 # nunca imprime erro nem bloqueia por falta do binário). Sem caminho absoluto de máquina:
@@ -60,13 +75,13 @@ RTK_BIN="${FORGE_RTK_BIN:-$(command -v rtk 2>/dev/null || true)}"
 # não disputam o mesmo diretório de contadores.
 if [ -z "${FORGE_STATE_DIR:-}" ]; then
     _forge_runtime_base="${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}"
-    _forge_session_id=$(FORGE_HOOK_PAYLOAD="$payload" python3 -c '
-import json, os, re
-try: d = json.loads(os.environ["FORGE_HOOK_PAYLOAD"])
+    _forge_session_id=$(python3 -c '
+import json, re, sys
+try: d = json.loads(sys.stdin.read())
 except Exception: raise SystemExit
 sid = d.get("session_id") or ""
 print(re.sub(r"[^A-Za-z0-9_-]", "", sid)[:120])
-' 2>/dev/null)
+' 2>/dev/null <<<"$payload")
     if [ -n "$_forge_session_id" ]; then
         FORGE_STATE_DIR="${_forge_runtime_base}/forge/turns/${_forge_session_id}"
     else
@@ -74,13 +89,16 @@ print(re.sub(r"[^A-Za-z0-9_-]", "", sid)[:120])
     fi
 fi
 
-FORGE_HOOK_PAYLOAD="$payload" \
 FORGE_STATE_DIR="$FORGE_STATE_DIR" \
 python3 -c '
 import json, os, sys, time, pathlib
+try:
+    import fcntl
+except ImportError:  # sem fcntl (Windows): a contagem segue sem trava
+    fcntl = None
 
 try:
-    d = json.loads(os.environ.get("FORGE_HOOK_PAYLOAD", ""))
+    d = json.loads(sys.stdin.read())
 except Exception:
     sys.exit(0)  # payload ilegível: nunca atrapalha o trabalho
 
@@ -150,75 +168,57 @@ else:
 state = pathlib.Path(os.environ["FORGE_STATE_DIR"])
 try:
     state.mkdir(parents=True, exist_ok=True)
-    # higiene: contadores de invocações antigas (>1 dia) não interessam
-    cutoff = time.time() - 86400
-    for old in state.iterdir():
-        if old.is_file() and old.stat().st_mtime < cutoff:
-            old.unlink(missing_ok=True)
 except Exception:
     sys.exit(0)  # não conseguimos manter estado: não bloqueia nada
 
 counter = state / "".join(c for c in agent_id if c.isalnum() or c in "-_")[:120]
 
+def higiene():
+    """Apaga contadores de invocações paradas há mais de 1 dia. Roda DEPOIS da contagem e nunca
+    a derruba: um hook paralelo pode renomear `X.tmp` para `X` no meio da varredura (o arquivo
+    some entre o iterdir e o stat; antes isso caía no exit 0 e a chamada não era contada). Os
+    `.tmp` são escrita em andamento e ficam. O `.lock` tem o mtime renovado a cada contagem,
+    então só sai o de invocação parada há 1 dia, nunca o de sessão viva."""
+    cutoff = time.time() - 86400
+    try:
+        itens = list(state.iterdir())
+    except OSError:
+        return
+    for old in itens:
+        if old.suffix == ".tmp":
+            continue
+        try:
+            if old.is_file() and old.stat().st_mtime < cutoff:
+                old.unlink(missing_ok=True)
+        except OSError:
+            continue  # sumiu ou mudou no meio: não é problema da contagem
+
 def read_count():
     try: return int(counter.read_text().strip())
     except Exception: return 0
 
-# ---------------------------------------------------------------------------------
-# Validação pesada é papel do `tester`, não do `dev`.
-#
-# Sem esta regra, o `dev` pode validar a si mesmo e o `tester` ficar sem uso. Validar dentro
-# da invocação do `dev` alonga a invocação, e as muito longas são as mais caras.
-# Além do custo, é juiz em causa própria: o design diz que o `tester` é a palavra final.
-#
-# A linha de corte: o `dev` MANTÉM tsc/build/lint, teste unitário e qualquer script/processo
-# próprio (inclusive em background) — é o `build_ok` que ele reporta. PERDE apenas subir a
-# APLICAÇÃO, browser/E2E, screenshot e curl na app.
-#
-# Nem toda invocação de `dev` toca UI ou rota/API — nas outras (Python, script, config) o
-# `tester` não se aplica, então a regra só pesa onde há superfície para validar.
-if event == "PreToolUse" and role == "dev" and not is_visual and (d.get("tool_name") or "") == "Bash":
-    cmd = (d.get("tool_input") or {}).get("command") or ""
-    import re as _re
-    # Servidor de aplicação de longa duração — subir a app é do tester.
-    # `run_in_background` por si NÃO entra aqui: muitas dessas chamadas do `dev` são
-    # trabalho legítimo (uv run python -m ..., uv sync, scripts de análise, a suíte
-    # typecheck+lint+test+build). Bloquear a flag quebraria o dev nos projetos Python/CLI.
-    # Duas regras, cobertas por testes com comandos que devem bloquear e comandos que devem
-    # passar. Fronteiras importam: sem elas, `vite` casaria dentro
-    # de `vitest` e de `vite.config.ts`, e `dev` casaria em `grep -rn dev src/`.
-    SERV_BIN = _re.compile(r"(?:^|[\s;&|(])(?:vite(?![\w.\-/])(?!\s+build\b)|uvicorn|gunicorn"
-                           r"|next\s+(?:dev|start)|flask\s+run|tsx\s+src/index"
-                           r"|http\.server|deno\s+(?:run|serve)(?=\s|$)"
-                           r"|npx\s+(?:-\S+\s+)*(?:serve|http-server)(?=\s|$)"
-                           r"|python[\d.]*(?:\s+-\S+)*\s+(?:\S*/)?(?:app|server)\.py(?=\s|$)"
-                           r"|python[\d.]*(?:\s+-\S+)*\s+(?:\S*/)?manage\.py\s+runserver"
-                           r"|node(?:\s+-\S+)*\s+(?:\S*/)?(?:server|app|index|main)"
-                           r"\.(?:js|mjs|cjs|ts)(?=\s|$|[;&|)]))", _re.I)
-    SERV_PKG = _re.compile(r"(?:^|[\s;&|(])(?:pnpm|npm|yarn|bun|npx)\s+"
-                           r"(?:run\s+|exec\s+)?(?:dev|start|preview|serve)(?=\s|$)", _re.I)
-    BROWSER = _re.compile(r"\b(playwright|chromium|puppeteer|selenium)\b", _re.I)
-    if (SERV_BIN.search(cmd) or SERV_PKG.search(cmd) or BROWSER.search(cmd)
-            or _re.search(r"screenshot", cmd, _re.I)
-            or _re.search(r"curl[^|;&]*\b(localhost|127\.0\.0\.1|0\.0\.0\.0|:\d{4})", cmd, _re.I)):
-        print(json.dumps({"hookSpecificOutput": {
-            "hookEventName": "PreToolUse",
-            "permissionDecision": "deny",
-            "permissionDecisionReason": (
-                "Subir servidor, rodar browser/E2E, tirar screenshot ou bater na app por HTTP "
-                "é papel do `tester`, não seu. Entregue o que você implementou com "
-                "`build_ok` (pode e deve rodar tsc/build/lint e teste unitário) e devolva "
-                "`comandos_para_subir` — o Forge invoca o `tester`, que valida em contexto "
-                "limpo e descartável. Validar aqui dobra o tamanho da sua invocação, e o "
-                "contexto reenviado é o maior custo do loop."
-            ),
-        }}))
-        sys.exit(10)
+def incrementa():
+    """Soma 1 ao contador sob trava. Chamadas de ferramenta paralelas do mesmo agente disparam
+    vários hooks ao mesmo tempo; sem a trava, ler-e-gravar subconta (48 paralelas contavam 34).
+    A gravação é atômica (arquivo temporário + rename) para que o PreToolUse, que lê sem
+    trava, nunca veja o arquivo vazio e leia 0 no meio da escrita."""
+    trava_caminho = str(counter) + ".lock"
+    with open(trava_caminho, "a") as trava:
+        if fcntl is not None:
+            fcntl.flock(trava, fcntl.LOCK_EX)
+        os.utime(trava_caminho)  # sessão viva: a higiene de 1 dia não apaga esta trava
+        n = read_count() + 1
+        temporario = counter.with_name(counter.name + ".tmp")
+        temporario.write_text(str(n))
+        os.replace(temporario, counter)
+    return n
 
-if event == "PostToolUse":
-    n = read_count() + 1
-    try: counter.write_text(str(n))
+# PostToolUseFailure é o evento de uma chamada que FALHOU (nesse caso o PostToolUse não
+# dispara): sem contá-la, um laço de Bash falhando nunca chegaria ao teto.
+if event in ("PostToolUse", "PostToolUseFailure"):
+    try: n = incrementa()
     except Exception: sys.exit(0)
+    higiene()
 
     if n == warn:
         restante = cap - n
@@ -244,7 +244,7 @@ if event == "PostToolUse":
                 "além do teto não é mais barato que devolver PARCIAL."
             )
         print(json.dumps({"hookSpecificOutput": {
-            "hookEventName": "PostToolUse",
+            "hookEventName": event,
             "additionalContext": (
                 f"[orçamento de turnos] Você já fez {n} chamadas de ferramenta; o teto "
                 f"desta invocação é {cap} (faltam {restante}). Contexto reenviado é o maior "
@@ -301,7 +301,7 @@ if event == "PreToolUse":
     sys.exit(10)   # 10 = negado, veredito já impresso; o shell não delega ao rtk
 
 sys.exit(0)
-'
+' <<<"$payload"
 decision=$?
 
 # Teto estourado: o deny já foi impresso. Nada mais a fazer.
@@ -310,12 +310,12 @@ decision=$?
 [ "$decision" -eq 11 ] && exit 0
 
 # Caminho liberado: se for um Bash no PreToolUse, deixa o rtk compactar a saída.
-event=$(FORGE_HOOK_PAYLOAD="$payload" python3 -c '
-import json, os
-try: d = json.loads(os.environ["FORGE_HOOK_PAYLOAD"])
+event=$(python3 -c '
+import json, sys
+try: d = json.loads(sys.stdin.read())
 except Exception: raise SystemExit
 print((d.get("hook_event_name") or "") + " " + (d.get("tool_name") or ""))
-')
+' <<<"$payload")
 
 # Somente comandos de LEITURA cuja saída o rtk compacta e com variante `rtk` liberada no settings.
 # Nada que envolva push, deploy, escrita ou instalação de dependência entra aqui.

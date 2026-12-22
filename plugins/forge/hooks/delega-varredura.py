@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""PostToolUse (Read|Grep|Glob|Bash|WebFetch|WebSearch|Edit|Write|Agent|mcp__.*, sessão-raiz): conta
-leituras CONSECUTIVAS do orquestrador e, ao atingir o limiar, injeta um lembrete sugerindo
+"""PostToolUse (Read|Grep|Glob|Bash|WebFetch|WebSearch|Edit|Write|Agent|Workflow|SendMessage|mcp__.*,
+sessão-raiz): conta leituras CONSECUTIVAS do orquestrador e, ao atingir o limiar, injeta um lembrete sugerindo
 delegar a varredura ao `scout` — em vez de continuar acumulando arquivo no contexto dele.
 
 POR QUE ESTE HOOK EXISTE
@@ -17,8 +17,8 @@ varredura feita pelo subagente `scout` custa uma fração disso e morre junto co
 O QUE CONTA COMO LEITURA (e o que zera)
 `Read`, `Grep`, `Glob`, `Bash`, `WebFetch`, `WebSearch` e TODA ferramenta MCP (nome começando
 por `mcp__`, ex.: Chrome, Drive) incrementam a corrida. Qualquer outra
-ferramenta — `Edit`, `Write`, `Agent`, `Task` etc. — ZERA o contador: a corrida é de leitura
-CONSECUTIVA, e editar ou despachar um subagente já é o comportamento que este hook quer
+ferramenta — `Edit`, `Write`, `Agent`, `Workflow`, `SendMessage` etc. — ZERA o contador: a
+corrida é de leitura CONSECUTIVA, e editar ou despachar um subagente já é o comportamento que este hook quer
 incentivar, não algo a penalizar.
 
 O LIMIAR PADRÃO É 8

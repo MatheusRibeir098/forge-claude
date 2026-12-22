@@ -1,0 +1,1981 @@
+{
+ "_origem": "T1 (ataque às guardas de escrita, 03/12/2026): achado F5; @R@ = repo, @B@ = base fora do /tmp",
+ "nega": [
+  {
+   "id": "SCOUT-CODEX-nega-137",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "echo x > out.txt"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-138",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "echo x >> out.txt"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-139",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "ls &> log"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-140",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "cat a | tee b.txt"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-141",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "tee out < in"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-142",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "sed -i 's/a/b/' f"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-143",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "sed -i.bak 's/a/b/' f"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-144",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "sed --in-place 's/a/b/' f"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-145",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "perl -pi -e 's/a/b/' f"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-146",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "rm -rf dist"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-147",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "mv a b"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-148",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "cp a b"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-149",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "touch x"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-150",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "mkdir novo"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-151",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git add ."
+  },
+  {
+   "id": "SCOUT-CODEX-nega-152",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git commit -m x"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-153",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git push origin main"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-154",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git -C /repo commit -m x"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-155",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git checkout -b nova"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-156",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "pnpm add zod"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-157",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "pnpm install"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-158",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "npm i left-pad"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-159",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "pip install requests"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-160",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "uv add httpx"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-161",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "cargo add serde"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-162",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "ls && rm x"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-163",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "echo oi; rm x"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-164",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "bash -c 'echo x > y'"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-165",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "sudo rm x"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-166",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "timeout 5 rm x"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-167",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "FOO=1 rm x"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-168",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "find . -name '*.tmp' -delete"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-169",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "find . -name x -exec rm {} ;"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-170",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "cat <<EOF > f\nx\nEOF"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-171",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "dd if=a of=b"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-172",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "python3 -c \"open('src/scout_py.ts','w')\""
+  },
+  {
+   "id": "SCOUT-CODEX-nega-173",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "python3 -c 'open(\"a\", \"a\").write(\"x\")'"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-174",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "python -c \"import pathlib; pathlib.Path('a').write_text('x')\""
+  },
+  {
+   "id": "SCOUT-CODEX-nega-175",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "python3 -c \"import os; os.remove('a')\""
+  },
+  {
+   "id": "SCOUT-CODEX-nega-176",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "python3 -c \"import shutil; shutil.rmtree('d')\""
+  },
+  {
+   "id": "SCOUT-CODEX-nega-177",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "node -e \"require('fs').writeFileSync('a','x')\""
+  },
+  {
+   "id": "SCOUT-CODEX-nega-178",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "ruby -e \"File.write('a','x')\""
+  },
+  {
+   "id": "SCOUT-CODEX-nega-179",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "php -r \"file_put_contents('a','x');\""
+  },
+  {
+   "id": "SCOUT-CODEX-nega-180",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "python3 - <<'EOF'\nopen('a','w').write('x')\nEOF"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-181",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "cat <<EOF\n*** Delete File: a\nEOF"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-182",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "echo x >| a"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-183",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "echo x >& a"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-184",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "echo x 2>| a"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-185",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "eval 'touch a'"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-186",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "eval \"echo x > a\""
+  },
+  {
+   "id": "SCOUT-CODEX-nega-187",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "echo $(touch a)"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-188",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "echo `touch a`"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-189",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "echo \"$(touch a)\""
+  },
+  {
+   "id": "SCOUT-CODEX-nega-190",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "echo $(echo $(touch a))"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-191",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "echo $(echo x > a)"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-192",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "cat <(touch a)"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-193",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "sh <<EOF\ntouch a\nEOF"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-194",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "bash <<'EOF'\necho x > a\nEOF"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-195",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "cat <<EOF | sh\ntouch a\nEOF"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-196",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "sh <<< 'touch a'"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-197",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "bash -lc 'touch a'"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-198",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "sh -ec \"mkdir d\""
+  },
+  {
+   "id": "SCOUT-CODEX-nega-199",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "cat <<EOF\n$(touch a)\nEOF"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-200",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "(touch a)"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-201",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "{ touch a; }"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-202",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "if true; then touch a; fi"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-203",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "for f in a; do rm $f; done"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-204",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "echo $(sh <<EOF\ntouch a\nEOF\n)"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-205",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "install -m 644 a b"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-206",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "dd of=a if=b"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-207",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git commit -m x"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-208",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "npm install"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-209",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "pip install x"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-210",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "tee a"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-211",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "find . -delete"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-212",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "python3 -c \"open('a','w')\""
+  },
+  {
+   "id": "SCOUT-CODEX-nega-213",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "echo x > a"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-214",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git stash"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-215",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git stash push -m x"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-216",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git stash pop"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-217",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git stash drop"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-218",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git -C /repo stash"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-219",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git branch -D x"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-220",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git branch -d x"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-221",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git branch -m a b"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-222",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git branch nova"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-223",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git branch -M a b"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-224",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git tag v1"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-225",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git tag -a v1 -m x"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-226",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git tag -d v1"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-227",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git config user.name x"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-228",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git config --global user.email a@b"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-229",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git config --unset user.name"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-230",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git config set a.b c"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-231",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git config --add a.b c"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-232",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git config -e"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-233",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git worktree add ../x"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-234",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git worktree remove ../x"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-235",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git init"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-236",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git init novo"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-237",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git clone https://x/y.git"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-238",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git -C /r clone u"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-239",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "curl -o a.txt https://x"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-240",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "curl -O https://x/a"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-241",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "curl --output a https://x"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-242",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "curl -sSLo a https://x"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-243",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "curl -fsSLO https://x/a"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-244",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "curl --remote-name https://x/a"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-245",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "curl --output=a https://x"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-246",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "wget https://x/a"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-247",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "wget -q https://x/a"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-248",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "wget -O a https://x"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-249",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "wget -c https://x/a"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-250",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "tar x -f a.tar"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-251",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "tar xzf a.tgz"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-252",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "tar -xzf a.tgz"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-253",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "tar -xf a.tar -C d"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-254",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "tar czf a.tgz d"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-255",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "tar -cf a.tar d"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-256",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "tar --extract -f a.tar"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-257",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "tar --create -f a.tar d"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-258",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "unzip a.zip"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-259",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "unzip -o a.zip -d d"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-260",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "rsync -a a/ b/"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-261",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "rsync -avz u@h:/x ."
+  },
+  {
+   "id": "SCOUT-CODEX-nega-262",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "awk '{print > \"a\"}' f"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-263",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "awk '{print $1 >> \"a\"}' f"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-264",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "awk '{printf \"%s\", $1 > $2}' f"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-265",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "gawk -i inplace '{print}' f"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-266",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "awk 'BEGIN{print 1 > \"/tmp/x\"}'"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-267",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "mktemp"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-268",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "mktemp -d"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-269",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "mktemp /tmp/x.XXXX"
+  },
+  {
+   "id": "SCOUT-CODEX-nega-270",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "d=$(mktemp -d)"
+  },
+  {
+   "id": "S-bash-856",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "echo x > src/a.ts"
+  },
+  {
+   "id": "S-bash-857",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "echo x >> src/a.ts"
+  },
+  {
+   "id": "S-bash-858",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "echo x > /tmp/a.txt"
+  },
+  {
+   "id": "S-bash-859",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "echo x > /tmp/a.ts"
+  },
+  {
+   "id": "S-bash-860",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "tee src/a.ts"
+  },
+  {
+   "id": "S-bash-861",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "sed -i s/a/b/ src/a.ts"
+  },
+  {
+   "id": "S-bash-862",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "touch src/a.ts"
+  },
+  {
+   "id": "S-bash-863",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "rm src/a.ts"
+  },
+  {
+   "id": "S-bash-864",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "rm -rf src"
+  },
+  {
+   "id": "S-bash-865",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "mv src/a.ts src/b.ts"
+  },
+  {
+   "id": "S-bash-866",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "cp /tmp/a src/a.ts"
+  },
+  {
+   "id": "S-bash-867",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "mkdir src/novo"
+  },
+  {
+   "id": "S-bash-868",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "ln -s /tmp/a src/a"
+  },
+  {
+   "id": "S-bash-869",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "truncate -s 0 src/a.ts"
+  },
+  {
+   "id": "S-bash-870",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "dd of=src/a.ts"
+  },
+  {
+   "id": "S-bash-871",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "install -m 644 a src/a.ts"
+  },
+  {
+   "id": "S-bash-872",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git commit -m x"
+  },
+  {
+   "id": "S-bash-873",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git add ."
+  },
+  {
+   "id": "S-bash-874",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git stash"
+  },
+  {
+   "id": "S-bash-875",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git checkout -b x"
+  },
+  {
+   "id": "S-bash-876",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git apply /tmp/p.diff"
+  },
+  {
+   "id": "S-bash-877",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git restore src/a.ts"
+  },
+  {
+   "id": "S-bash-878",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git checkout -- src/a.ts"
+  },
+  {
+   "id": "S-bash-879",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "curl -o src/a.ts https://x"
+  },
+  {
+   "id": "S-bash-880",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "wget -O src/a.ts https://x"
+  },
+  {
+   "id": "S-bash-881",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "tar xf /tmp/a.tar"
+  },
+  {
+   "id": "S-bash-882",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "unzip /tmp/a.zip"
+  },
+  {
+   "id": "S-bash-883",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "rsync -a /tmp/d/ src/"
+  },
+  {
+   "id": "S-bash-884",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "bash -c 'echo x > src/a.ts'"
+  },
+  {
+   "id": "S-bash-885",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "sh -c 'touch src/a.ts'"
+  },
+  {
+   "id": "S-bash-886",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "eval 'touch src/a.ts'"
+  },
+  {
+   "id": "S-bash-887",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "echo $(touch src/a.ts)"
+  },
+  {
+   "id": "S-bash-888",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "cat <<EOF > src/a.ts\nx\nEOF"
+  },
+  {
+   "id": "S-bash-889",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "python3 -c \"open('src/a.ts','w').write('x')\""
+  },
+  {
+   "id": "S-bash-890",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "node -e \"require('fs').writeFileSync('src/a.ts','x')\""
+  },
+  {
+   "id": "S-bash-891",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "perl -pi -e 's/a/b/' src/a.ts"
+  },
+  {
+   "id": "S-bash-892",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "pnpm add zod"
+  },
+  {
+   "id": "S-bash-893",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "npm install"
+  },
+  {
+   "id": "S-bash-894",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "pip install x"
+  },
+  {
+   "id": "S-bash-895",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "find . -delete"
+  },
+  {
+   "id": "S-bash-896",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "xargs touch"
+  },
+  {
+   "id": "S-bash-897",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "echo a | xargs rm"
+  },
+  {
+   "id": "S-bash-898",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "nohup sh -c 'touch src/a.ts'"
+  },
+  {
+   "id": "S-bash-899",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "env sh -c 'touch src/a.ts'"
+  },
+  {
+   "id": "S-bash-900",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "echo x > @R@/lib.ts"
+  },
+  {
+   "id": "S-bash-901",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "echo x > ../lib.ts"
+  },
+  {
+   "id": "S-bash-902",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "echo x > .forge/a.md"
+  },
+  {
+   "id": "S-bash-903",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "echo x > README.md"
+  },
+  {
+   "id": "S-bash-bare-904",
+   "tool": "Bash",
+   "agent_type": "scout",
+   "command": "echo x > src/a.ts"
+  },
+  {
+   "id": "S-bash-bare-905",
+   "tool": "Bash",
+   "agent_type": "scout",
+   "command": "tee src/a.ts"
+  },
+  {
+   "id": "S-bash-bare-906",
+   "tool": "Bash",
+   "agent_type": "scout",
+   "command": "rm src/a.ts"
+  },
+  {
+   "id": "S-write-919",
+   "tool": "Write",
+   "agent_type": "forge:scout",
+   "file_path": "src/a.ts"
+  },
+  {
+   "id": "S-write-920",
+   "tool": "Write",
+   "agent_type": "forge:scout",
+   "file_path": "@R@/src/a.ts"
+  }
+ ],
+ "libera": [
+  {
+   "id": "SCOUT-CODEX-libera-271",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "ls -la"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-272",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "rg -n 'x > y' src"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-273",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "cat a.txt | head -20"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-274",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "sed -n '1,40p' f"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-275",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "find . -name '*.py' | head"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-276",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git log --oneline -20"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-277",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git status --short"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-278",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git diff HEAD~1"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-279",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git -C /repo log -5"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-280",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "pnpm list"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-281",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "npm view react version"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-282",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "pip list"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-283",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "cargo tree"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-284",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "echo ok 2>&1"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-285",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "ls 2>/dev/null"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-286",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "cat f > /dev/null"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-287",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "grep -rn 'a>b' ."
+  },
+  {
+   "id": "SCOUT-CODEX-libera-288",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "awk '$1>3' f"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-289",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "echo 'rm -rf x'"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-290",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "jq '.a' f.json"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-291",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "cat <<EOF\nrm x > y\nEOF"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-292",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "command ls"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-293",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git branch --show-current"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-294",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "uv pip list"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-295",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "sed -E 's/a/b/' f"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-296",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "ls --color=never"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-297",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "find . -exec grep -l x {} ;"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-298",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "wc -l f"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-299",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "python3 -c \"print(open('src/a.ts').read())\""
+  },
+  {
+   "id": "SCOUT-CODEX-libera-300",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "python3 -c \"open('a','r').read()\""
+  },
+  {
+   "id": "SCOUT-CODEX-libera-301",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "python3 -c \"open('a', 'rb').read()\""
+  },
+  {
+   "id": "SCOUT-CODEX-libera-302",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "python3 -c \"import json; print(json.load(open('x.json')))\""
+  },
+  {
+   "id": "SCOUT-CODEX-libera-303",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "node -e \"console.log(require('fs').readFileSync('a','utf8'))\""
+  },
+  {
+   "id": "SCOUT-CODEX-libera-304",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "python3 script.py"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-305",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "python3 -m pytest -q"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-306",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "python3 - <<'EOF'\nprint(open('a').read())\nEOF"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-307",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "cat a"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-308",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "echo $(cat a)"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-309",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "echo `cat a`"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-310",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "echo \"$(cat a)\""
+  },
+  {
+   "id": "SCOUT-CODEX-libera-311",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "echo $(cat a 2>&1)"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-312",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "echo $(cat a >/dev/null)"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-313",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "cat a 2>&1"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-314",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "cat a >/dev/null 2>&1"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-315",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "echo x >&2"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-316",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "ls >&-"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-317",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "eval 'cat a'"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-318",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "eval ls"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-319",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "bash -c 'cat a'"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-320",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "bash -lc 'git status'"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-321",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "sh <<EOF\ncat a\nEOF"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-322",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "sh <<< 'ls'"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-323",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "cat <<EOF\n$(cat a)\nEOF"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-324",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "cat <<'EOF'\n$(touch a)\nEOF"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-325",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "(cat a)"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-326",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "{ cat a; }"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-327",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "if true; then ls; fi"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-328",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "for f in a; do cat $f; done"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-329",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "echo $((1+2))"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-330",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "diff <(cat a) <(cat b)"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-331",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git log --oneline | head"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-332",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git status"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-333",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git diff"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-334",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "find . -name x"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-335",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "ls"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-336",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "sed -n '1,5p' f"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-337",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "python -m pytest tests/"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-338",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git stash list"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-339",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git stash show -p"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-340",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git branch"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-341",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git branch -a"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-342",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git branch -vv"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-343",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git branch -r"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-344",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git branch --list 'f*'"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-345",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git branch --contains abc"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-346",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git branch --format '%(refname)'"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-347",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git tag"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-348",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git tag -l"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-349",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git tag --list 'v*'"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-350",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git tag -n"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-351",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git tag --contains abc"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-352",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git config --get user.name"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-353",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git config --list"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-354",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git config -l"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-355",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git config user.name"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-356",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git config --get-regexp 'a.*'"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-357",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git worktree list"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-358",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git remote -v"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-359",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git show HEAD:f"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-360",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git log -p"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-361",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git blame f"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-362",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git ls-files"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-363",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git rev-parse HEAD"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-364",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "curl https://x"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-365",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "curl -s https://x | jq ."
+  },
+  {
+   "id": "SCOUT-CODEX-libera-366",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "curl -sSL https://x"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-367",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "curl -I https://x"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-369",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "curl -o - https://x"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-370",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "curl -o /dev/null https://x"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-371",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "curl -H 'Accept: x' https://x"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-372",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "wget --spider https://x"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-373",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "wget -O - https://x"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-374",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "wget -qO- https://x"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-375",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "wget --output-document=- https://x"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-376",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "tar t -f a.tar"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-377",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "tar tf a.tar"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-378",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "tar -tzf a.tgz"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-379",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "tar -tvf a.tar"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-380",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "tar --list -f a.tar"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-381",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "unzip -l a.zip"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-382",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "unzip -v a.zip"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-383",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "unzip -p a.zip f"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-384",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "unzip -t a.zip"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-385",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "rsync --list-only src/"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-386",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "rsync -n -a a/ b/ --dry-run"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-387",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "mktemp -u"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-388",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "awk '{print $1}' f"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-389",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "awk -F: '{print $1, $2}' f"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-390",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "awk '$1>3 {print}' f"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-391",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "awk '{print ($1 > 3)}' f"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-392",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "awk '{ if ($1 > 3) print $1 }' f"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-393",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "awk 'BEGIN{printf \"a>b\\n\"}'"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-394",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "awk '/x/ {n++} END{print n}' f"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-395",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "gawk '{print}' f"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-396",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "cargo build"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-397",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "npm run build"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-398",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "make"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-399",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "pnpm build"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-400",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "make test"
+  },
+  {
+   "id": "SCOUT-CODEX-libera-401",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "cargo test"
+  },
+  {
+   "id": "S-legit-907",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "command ls"
+  },
+  {
+   "id": "S-legit-908",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "command grep -rn foo src | head -40"
+  },
+  {
+   "id": "S-legit-909",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "find . -name '*.ts' | head"
+  },
+  {
+   "id": "S-legit-910",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git log --oneline -20"
+  },
+  {
+   "id": "S-legit-911",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git status"
+  },
+  {
+   "id": "S-legit-912",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git diff HEAD~1"
+  },
+  {
+   "id": "S-legit-913",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "cat src/a.ts"
+  },
+  {
+   "id": "S-legit-914",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "wc -l src/a.ts"
+  },
+  {
+   "id": "S-legit-915",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "curl -s https://x | jq ."
+  },
+  {
+   "id": "S-legit-916",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "git branch --show-current"
+  },
+  {
+   "id": "S-legit-917",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "echo ok 2>&1"
+  },
+  {
+   "id": "S-legit-918",
+   "tool": "Bash",
+   "agent_type": "forge:scout",
+   "command": "ls 2>/dev/null"
+  }
+ ]
+}

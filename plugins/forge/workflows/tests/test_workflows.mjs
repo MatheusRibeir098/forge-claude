@@ -1,6 +1,7 @@
 // Roda os scripts de workflow fora do Claude Code, com agent/pipeline/parallel falsos.
 // Uso: node plugins/forge/workflows/tests/test_workflows.mjs
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -443,7 +444,7 @@ async function cenarioSemRevisaoNaoChamaRevisor() {
 async function cenarioRevisaoComTesteNenhum() {
   const lote = [{ ...tarefaComRevisao('r7'), teste: 'nenhum' }]
   const { retorno, chamadas } = await rodarWorkflow('executar-lote', { tarefas: lote }, porRotulo({
-    'r7 · dev #1': devOk(),
+    'r7 · dev #1': devOk({ arquivos_alterados: ['README.md'], comandos_para_subir: [] }),
     'r7 · revisor #1': { achados: [ACHADO_DO_REVISOR] },
   }))
   assert.deepEqual(chamadas.map((chamada) => chamada.label), ['r7 · dev #1', 'r7 · revisor #1'])
@@ -570,7 +571,49 @@ async function cenarioRegrasDoRuntime() {
   }
 }
 
+const HOOK_DO_TESTER = join(PASTA_WORKFLOWS, '..', 'hooks', 'require-tester.py')
+const CLASSIFICAR_NO_HOOK = [
+  'import importlib.util, json, sys',
+  'spec = importlib.util.spec_from_file_location("require_tester", sys.argv[1])',
+  'hook = importlib.util.module_from_spec(spec)',
+  'spec.loader.exec_module(hook)',
+  'decisoes = [hook._classificar_dev(caso) for caso in json.load(sys.stdin)]',
+  'print(json.dumps([d.modo if d else None for d in decisoes]))',
+].join('\n')
+
+// [arquivos_alterados, comandos_para_subir]
+const CASOS_DE_PARIDADE = [
+  [['src/login.tsx'], ['pnpm dev']], [['src/login.tsx'], []], [['public/index.HTML'], ['pnpm dev']], [['src\\app.css'], ['pnpm dev']],
+  [['api/routes/users.ts'], []], [['src/mcp-server/index.ts'], []], [['src/db_migrations/001.sql'], []], [['infra/dashboard.yaml'], []],
+  [['.github/workflows/ci.yml'], ['pnpm dev']], [['src/soma.ts'], []], [['src/soma.ts'], ['pnpm start']], [['src/soma.ts'], ['  ']],
+  [['README.md', 'docs/api.md'], ['pnpm dev']], [['tests/api/users.py'], []], [['api/test_users.py'], []], [['src/login.test.tsx'], ['pnpm dev']],
+  [['src/Card.stories.tsx'], ['pnpm dev']], [['vite.config.ts'], ['pnpm dev']], [['vite.config.ts'], []], [['package.json'], ['pnpm dev']],
+  [['package.json'], []], [['yarn.lock'], ['pnpm dev']], [['requirements-dev.txt'], ['python app.py']], [['tsconfig.app.json'], ['pnpm dev']],
+  [['src/types/user.ts'], ['pnpm dev']], [['src/api.d.ts'], []], [['src/capital.ts'], []], [[], ['pnpm dev']], [['  '], []],
+]
+
+async function cenarioParidadeComOHookDoTester() {
+  const casos = CASOS_DE_PARIDADE.map(([arquivos, comandos]) => ({ arquivos_alterados: arquivos, comandos_para_subir: comandos }))
+  const doHook = JSON.parse(execFileSync('python3', ['-B', '-c', CLASSIFICAR_NO_HOOK, HOOK_DO_TESTER], { input: JSON.stringify(casos), encoding: 'utf8' }))
+  for (const [indice, caso] of casos.entries()) {
+    const { retorno } = await rodarWorkflow('executar-lote', { tarefas: [tarefa('p1', 'nenhum')] }, porRotulo({ 'p1 · dev #1': devOk(caso) }))
+    const { status_final: status, motivo } = retorno[0]
+    const doWorkflow = status === 'FALTA_TESTE' ? motivo.match(/^modo (browser|contrato):/)?.[1] : null
+    assert.equal(doWorkflow, doHook[indice], `divergência em ${JSON.stringify(caso)}: workflow ${doWorkflow}, hook ${doHook[indice]}`)
+    assert.equal(status, doHook[indice] ? 'FALTA_TESTE' : 'SEM_TESTE')
+  }
+}
+
+async function cenarioTesteNenhumComSuperficieFaltaTeste() {
+  const { retorno, chamadas } = await rodarWorkflow('executar-lote', { tarefas: [tarefa('t13', 'nenhum')] }, porRotulo({ 't13 · dev #1': devOk() }))
+  assert.equal(chamadas.length, 1)
+  assert.equal(retorno[0].status_final, 'FALTA_TESTE')
+  assert.equal(retorno[0].motivo, 'modo browser: src/login.tsx é interface e há comando para subir (pnpm dev --port 5173)')
+}
+
 const CENARIOS = [
+  ['executar-lote: teste nenhum com superfície testável devolve FALTA_TESTE', cenarioTesteNenhumComSuperficieFaltaTeste],
+  ['executar-lote: critério de FALTA_TESTE é o mesmo do require-tester.py', cenarioParidadeComOHookDoTester],
   ['regras do runtime: meta literal primeiro, sem APIs proibidas', cenarioRegrasDoRuntime],
   ['executar-lote: dev OK → tester FALHOU → dev OK → tester PASSOU', cenarioCorrecaoAteAprovar],
   ['executar-lote: dev PARCIAL volta para a raiz sem tester', cenarioDevParcial],

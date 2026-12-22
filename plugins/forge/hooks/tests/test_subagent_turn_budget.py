@@ -78,29 +78,6 @@ def _():
         ok(aviso(e, "dev", 25) == ctx, "`dev` e `forge:dev` deveriam ser equivalentes")
 
 
-@caso("forge:dev é barrado ao subir servidor, browser, screenshot ou curl na app")
-def _():
-    with Estado() as e:
-        for cmd in ("pnpm dev", "cd frontend && pnpm vite", "npx playwright test",
-                    "uvicorn app:app", "curl http://localhost:3000/api",
-                    "vite", "vite dev", "vite preview", "vite --port 5173", "npx vite"):
-            rc, out = roda(e, "PreToolUse", "forge:dev", contador=1, tool="Bash", command=cmd)
-            ok(out and out["permissionDecision"] == "deny", f"deveria barrar {cmd!r}")
-            ok("tester" in out["permissionDecisionReason"], "razão deveria citar o tester")
-        for cmd in ("pnpm build 2>&1 | tail -30", "pnpm vitest run", "vite build",
-                    "npx vite build", "pnpm vite build"):
-            rc, out = roda(e, "PreToolUse", "forge:dev", contador=1, tool="Bash", command=cmd)
-            ok(out is None, f"{cmd!r} é do dev, não deveria barrar: {out!r}")
-
-
-@caso("forge:tester NÃO é barrado ao subir servidor")
-def _():
-    with Estado() as e:
-        rc, out = roda(e, "PreToolUse", "forge:tester", contador=1, tool="Bash",
-                       command="pnpm dev")
-        ok(out is None, f"tester pode subir servidor: {out!r}")
-
-
 @caso("forge:tester recebe o teto do tester (aviso 180, teto 250)")
 def _():
     with Estado() as e:
@@ -157,21 +134,11 @@ def _():
         ok(ctx_cita(ctx, 30, 40), f"aviso inesperado: {ctx!r}")
 
 
-@caso("outro:dev NÃO é barrado ao subir servidor (a regra do dev é só do forge)")
-def _():
-    with Estado() as e:
-        rc, out = roda(e, "PreToolUse", "outro:dev", contador=1, tool="Bash", command="pnpm dev")
-        ok(out is None, f"outro:dev não deveria ser barrado: {out!r}")
-
-
 @caso("forge-visual:visual-dev mantém o teto visual e não vira `dev`")
 def _():
     with Estado() as e:
         ctx = aviso(e, "forge-visual:visual-dev", 100)
         ok(ctx_cita(ctx, 100, 130), f"aviso inesperado: {ctx!r}")
-        rc, out = roda(e, "PreToolUse", "forge-visual:dev", contador=1, tool="Bash",
-                       command="pnpm dev")
-        ok(out is None, "plugin visual não herda a regra do dev")
 
 
 def _nega_no_teto(e, tipo, cap):
@@ -280,28 +247,83 @@ def _():
            "genérico continua contando ferramentas nativas")
 
 
-@caso("servidor do dev: bloqueia entradas de servidor/app, libera build e teste")
+PLUGIN_HOOKS = os.path.join(os.path.dirname(HOOK), "hooks.json")
+# Ferramentas que o matcher antigo (Bash|Read|Edit|Write|Glob|Grep|WebSearch|WebFetch|mcp__.*)
+# deixava de fora: o agente no teto escapava por elas (TB31-TB40 do ataque T2).
+FERRAMENTAS_FORA_DO_MATCHER_ANTIGO = ("Skill", "Workflow", "SendMessage", "NotebookEdit",
+                                      "Monitor", "TaskOutput", "TodoWrite", "Agent",
+                                      "ToolSearch")
+
+
+def _hooks():
+    with open(PLUGIN_HOOKS) as f:
+        return json.load(f)["hooks"]
+
+
+def _matcher_cobre(evento, ferramenta, script):
+    import re
+    for grupo in _hooks().get(evento, []):
+        if script in json.dumps(grupo["hooks"]) and re.fullmatch(grupo.get("matcher") or ".*",
+                                                                 ferramenta):
+            return True
+    return False
+
+
+@caso("teto nega TODA ferramenta, inclusive Skill, Workflow, SendMessage, TodoWrite, Agent")
 def _():
-    barrar = ("node server.js", "node src/index.ts", "node app.mjs", "node --watch main.cjs",
-              "cd api && node ./dist/server.js", "bun run dev", "bun run start", "bun run serve",
-              "deno run main.ts", "deno serve app.ts", "python app.py", "python3 server.py",
-              "python3 src/app.py --port 8", "python manage.py runserver",
-              "python -m http.server", "flask run", "uvicorn main:app", "gunicorn app:app",
-              "npx serve", "npx http-server .", "npx -y serve dist", "uv run python app.py")
-    liberar = ("node scripts/build.js", "node --test", "node --test server.test.js",
-               "python -m pytest", "python3 -m pytest tests/test_app.py", "bun test",
-               "bun run build", "deno test", "python scripts/gen.py",
-               "node scripts/index-docs.js", "node -e 1", "python manage.py migrate")
     with Estado() as e:
-        for cmd in barrar:
-            _, out = roda(e, "PreToolUse", "forge:dev", contador=1, tool="Bash", command=cmd)
-            ok(out and out["permissionDecision"] == "deny", f"deveria barrar {cmd!r}")
-        for cmd in liberar:
-            _, out = roda(e, "PreToolUse", "forge:dev", contador=1, tool="Bash", command=cmd)
-            ok(out is None, f"{cmd!r} não deveria barrar: {out!r}")
-        _, out = roda(e, "PreToolUse", "forge:tester", contador=1, tool="Bash",
-                      command="node server.js")
-        ok(out is None, "tester pode subir servidor")
+        for tipo, cap in (("forge:tester", 250), ("forge:dev", 35), ("forge:scout", 40)):
+            for ferramenta in FERRAMENTAS_FORA_DO_MATCHER_ANTIGO:
+                _, out = roda(e, "PreToolUse", tipo, contador=cap, tool=ferramenta)
+                ok(out and out["permissionDecision"] == "deny",
+                   f"{tipo} no teto deveria ter {ferramenta} negada: {out!r}")
+                ok(_matcher_cobre("PreToolUse", ferramenta, "subagent-turn-budget.sh"),
+                   f"matcher do PreToolUse não cobre {ferramenta}")
+
+
+@caso("PostToolUse conta toda ferramenta e hooks.json a registra com matcher que as cobre")
+def _():
+    with Estado() as e:
+        for ferramenta in FERRAMENTAS_FORA_DO_MATCHER_ANTIGO:
+            _, out = roda(e, "PostToolUse", "forge:dev", contador=24, tool=ferramenta)
+            ok(out and ctx_cita(out["additionalContext"], 25, 35),
+               f"{ferramenta} deveria contar e avisar em 25: {out!r}")
+            ok(_matcher_cobre("PostToolUse", ferramenta, "subagent-turn-budget.sh"),
+               f"matcher do PostToolUse não cobre {ferramenta}")
+
+
+@caso("PostToolUseFailure conta a chamada que falhou e devolve o aviso com o evento certo")
+def _():
+    with Estado() as e:
+        _, out = roda(e, "PostToolUseFailure", "forge:dev", contador=24, tool="Bash")
+        ok(out and out["hookEventName"] == "PostToolUseFailure", f"aviso inesperado: {out!r}")
+        ok(ctx_cita(out["additionalContext"], 25, 35), f"aviso inesperado: {out!r}")
+        with open(os.path.join(e, "agente1")) as f:
+            ok(f.read() == "25", "a falha deveria ter somado 1 ao contador")
+        ok(_matcher_cobre("PostToolUseFailure", "Bash", "subagent-turn-budget.sh"),
+           "hooks.json deveria registrar PostToolUseFailure no turn-budget")
+
+
+@caso("48 PostToolUse paralelos do mesmo agente contam exatamente 48 (TB44)")
+def _():
+    from concurrent.futures import ThreadPoolExecutor
+    with Estado() as e:
+        entrada = {"hook_event_name": "PostToolUse", "tool_name": "Bash", "agent_id": "R1",
+                   "agent_type": "forge:tester", "session_id": "s"}
+        with ThreadPoolExecutor(32) as pool:
+            list(pool.map(lambda _: _roda_raw(e, entrada), range(48)))
+        with open(os.path.join(e, "R1")) as f:
+            ok(f.read() == "48", "contagem paralela perdeu chamadas")
+
+
+@caso("sessão-raiz sai sem rodar Python, em qualquer ferramenta")
+def _():
+    with Estado() as e:
+        for ferramenta in ("Skill", "TodoWrite", "Bash", "Agent"):
+            r = _roda_raw(e, {"hook_event_name": "PreToolUse", "tool_name": ferramenta,
+                              "tool_input": {}, "session_id": "s"})
+            ok(r.returncode == 0 and not r.stdout.strip(), f"raiz/{ferramenta}: {r.stdout!r}")
+        ok(not os.listdir(e), "a raiz não deveria criar estado")
 
 
 def main():

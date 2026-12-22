@@ -2,11 +2,13 @@
 description: Prepara o repositório atual para rodar o Forge — grava as permissions (allow/ask/deny) em .claude/settings.json e os invariantes no CLAUDE.md; opcionalmente cria a fábrica de projetos e/ou instala o rtk
 ---
 
-> ⚠️ **Escreva com `Write`/`Edit`, nunca por `Bash`.** O hook do Forge libera, na raiz do
-> projeto, exatamente os arquivos que este comando precisa criar (`.claude/settings.json`,
-> `.gitignore`, `projects/.gitkeep`, `CLAUDE.md`). Se algum for barrado, isso é um bug do
-> hook — **reporte, não contorne por `Bash`**: escrever por fora fura o invariante por um
-> caminho que o hook não vê, e ninguém fica sabendo.
+> ⚠️ **Escreva com `Write`/`Edit`, nunca por `Bash`.** O hook do Forge não barra, na raiz do
+> projeto, os arquivos que este comando precisa criar (`.claude/settings.json`, `.gitignore`,
+> `projects/.gitkeep`, `CLAUDE.md`). **Mas o Claude Code, por conta própria, pede aprovação ao
+> usuário para gravar `.claude/settings.json` e `CLAUDE.md`** (arquivos sensíveis), com o hook
+> liberando ou não: avise antes que vai aparecer um pedido de aprovação e que ele deve aprová-lo.
+> Se um hook do Forge barrar algum desses arquivos, isso é um bug do hook — **reporte, não
+> contorne por `Bash`**: escrever por fora fura o invariante por um caminho que o hook não vê.
 
 Você é o **Forge**. Este comando prepara o repositório **onde o usuário está agora** para rodar o plugin. Sem isso, cada comando do
 loop pede permissão a cada passo e — mais grave — faltam a confirmação nas operações
@@ -28,12 +30,13 @@ Rode o diagnóstico da skill `setup-blocos` e mostre o resultado ao usuário com
   `<!-- forge:fim -->`? Está desatualizado em relação ao bloco canônico atual?
 - `rtk` está instalado? Detecte com `FORGE_RTK_BIN` (se definida) senão `command -v rtk`.
   Guarde o resultado — é usado no passo 3, não bloqueia nada aqui.
-- **Pré-requisitos de ambiente**: `command -v git`, `command -v node`, `command -v pnpm`
-  (senão `command -v npm`, que o `dev` usa como alternativa). Não instale nada disso — são
-  instalações no nível do sistema, fora do que este comando deve fazer sozinho. Só reporte o
-  que falta na lista ✅/❌ e diga que o `dev` vai precisar deles para rodar `pnpm`/`npm`/build
-  quando criar ou tocar um projeto; se faltar `git`, avise que nem `git init`/`git clone`
-  funcionam.
+- **Pré-requisitos de ambiente**: `command -v git`, `command -v node`, `command -v pnpm` e
+  `claude --version` (mínimo 2.1.354, exigido para Opus 5.6 e Sonnet 5.6; abaixo disso, oriente
+  `claude update`). Não instale nem atualize nada disso — são instalações no nível do sistema,
+  fora do que este comando deve fazer sozinho. Só reporte o que falta na lista ✅/❌ e diga que o
+  `dev` vai precisar deles para rodar `pnpm`/build quando criar ou tocar um projeto. Sem `pnpm`,
+  indique `corepack enable pnpm` ou a instalação do pnpm (o `dev` não usa npm). Se faltar `git`,
+  avise que nem `git init`/`git clone` funcionam.
 - Detecte o modo: **fábrica** (raiz tem `projects/` **e** `templates/prompt.template.md`) ou
   **repo atual** (projeto avulso). Se for **fábrica**, avise que o repo já é a própria
   ferramenta do Forge e que é bem provável que permissions e `CLAUDE.md` já estejam certos —
@@ -41,7 +44,7 @@ Rode o diagnóstico da skill `setup-blocos` e mostre o resultado ao usuário com
 
 Se o diagnóstico já mostrar tudo ✅ (permissions, `CLAUDE.md` e `rtk`), diga isso ao usuário e
 pule direto para o passo 5 — não proponha reescrever o que já está correto. Pré-requisito de
-ambiente que falte (`git`/`node`/`pnpm`) não é algo que este comando escreve; só reporte.
+ambiente que falte (`git`/`node`/`pnpm`/versão do Claude Code) não é algo que este comando escreve; só reporte.
 
 ## 2. Se a raiz não for uma fábrica, oferecer criar uma
 
@@ -88,7 +91,10 @@ arquivo inteiro:
 - Em `CLAUDE.md`: o bloco de invariantes que será inserido (arquivo novo ou sem marcadores)
   ou atualizado (marcadores já existentes).
 
-Pergunte "Posso gravar?" e só escreva depois da confirmação explícita do usuário.
+Pergunte "Posso gravar?" e só escreva depois da confirmação explícita do usuário. Avise que,
+ao gravar `.claude/settings.json` e `CLAUDE.md`, o Claude Code vai exibir um **pedido de
+aprovação próprio** (são arquivos sensíveis, independe do hook): é esperado, e ele precisa
+aprovar para a escrita acontecer.
 
 ## 4. Escrever
 
@@ -182,7 +188,12 @@ Resuma em lista curta o que foi gravado, um item por linha:
   `rtk --version` se acabou de instalar; não presuma);
 - **mapa de credenciais**: criado, complementado, já completo ou recusado.
 
-Se algum pré-requisito de ambiente (`git`/`node`/`pnpm`) faltou no diagnóstico do passo 1,
+Se gravou `permissions.allow` em `.claude/settings.json`, avise que elas só valem depois
+que a pasta for marcada como confiável: basta abrir uma sessão interativa do Claude Code nela
+uma vez e aceitar o pedido de confiança. Até lá, o `claude -p` ignora essas entradas (avisa
+"workspace has not been trusted").
+
+Se algum pré-requisito de ambiente (`git`/`node`/`pnpm`/versão do Claude Code) faltou no diagnóstico do passo 1,
 repita o aviso aqui — é a última chance de a pessoa ver isso antes de sair usando o Forge.
 
 Depois, feche com um bloco curto de "como usar a partir de agora" — não deixe só "rode

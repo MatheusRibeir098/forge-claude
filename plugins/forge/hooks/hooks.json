@@ -1,22 +1,43 @@
 {
-  "description": "Hooks do Forge — teto de turnos por invocação de subagente (com delegação opcional ao rtk em Bash liberado), bloqueio de escrita de código pelo orquestrador, decisão automática de quando o tester é obrigatório após um dev (SubagentStop anota a entrega em qualquer profundidade; Stop da raiz bloqueia uma vez o fim do turno quando há entrega sem tester; PostToolUse(Agent) marca o tester lançado e cobre CLIs de término síncrono), volta do shell da sessão principal à pasta base do projeto, e cutuca (sem bloquear) quando o orquestrador despacha um agente sozinho ou quando o usuário pediu agentes. Scripts .sh são chamados via 'bash' e o script .py via 'python3' (em vez de depender do shebang + bit de execução, que a instalação do plugin pode não preservar) — mais robusto entre sistemas operacionais e formas de instalação.",
+  "description": "Hooks do Forge — teto de turnos por invocação de subagente em todas as ferramentas, contado também nas falhas e sem corrida entre subagentes paralelos (com delegação opcional ao rtk só em comando simples de Bash liberado); bloqueio de escrita de código pelo orquestrador (Write/Edit, Bash e Monitor, com reanálise de shell aninhado e pastas geradas livres); guarda do scout, que só lê: sem escrita no disco por Bash, Monitor ou ferramentas de edição e sem escrita remota, com falha fechada para comando ilegível (guarda-scout); guarda do dev contra subir a app, abrir navegador/E2E ou bater na app por HTTP, pelo Bash, Monitor, WebFetch e MCP, negando comando ilegível (guarda-dev-servidor); identidade git local exigida em todo verbo que grava commit, pelo Bash e pelo Monitor; decisão automática de quando o tester é obrigatório após um dev (SubagentStop anota a entrega em qualquer profundidade; Stop da raiz bloqueia uma vez o fim do turno quando há entrega sem tester; PostToolUse(Agent|SendMessage) marca o tester lançado ou retestado e cobre CLIs de término síncrono; veredito em JSON ou, sem JSON, na linha 'Veredito: X'); o tester não delega: Workflow, Agent, Task, SendMessage e as skills de lote são negados a ele (guarda-tester); volta do shell da sessão principal à pasta base do projeto; e cutuca (sem bloquear) quando o orquestrador despacha um agente sozinho ou quando o usuário pediu agentes. Scripts .sh são chamados via 'bash' e os scripts .py via 'python3' (em vez de depender do shebang + bit de execução, que a instalação do plugin pode não preservar) — mais robusto entre sistemas operacionais e formas de instalação. As guardas de segurança também valem no comando injetado por skill (PreSkillShellCommand, Claude Code 2.1.332+) e falham fechadas por onFailure: block (2.1.295+); os hooks de conforto seguem com falha aberta.",
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Write|Edit|NotebookEdit",
+        "matcher": "Write|Edit|MultiEdit|NotebookEdit",
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/deny-orchestrator-code-edits.sh\""
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/deny-orchestrator-code-edits.sh\"",
+            "onFailure": "block"
           }
         ]
       },
       {
-        "matcher": "Bash|Read|Edit|Write|Glob|Grep|WebSearch|WebFetch|mcp__.*",
+        "matcher": ".*",
         "hooks": [
           {
             "type": "command",
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/subagent-turn-budget.sh\""
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|Monitor|WebFetch|mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/guarda-dev-servidor.sh\"",
+            "onFailure": "block"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|Monitor|Write|Edit|MultiEdit|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/guarda-scout.sh\"",
+            "onFailure": "block"
           }
         ]
       },
@@ -39,27 +60,39 @@
         ]
       },
       {
-        "matcher": "Bash",
+        "matcher": "Bash|Monitor",
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/deny-orchestrator-bash-writes.py\""
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/deny-orchestrator-bash-writes.py\"",
+            "onFailure": "block"
           }
         ]
       },
       {
-        "matcher": "Bash",
+        "matcher": "Bash|Monitor",
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/git-identidade-local.py\""
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/git-identidade-local.py\"",
+            "onFailure": "block"
+          }
+        ]
+      },
+      {
+        "matcher": "Workflow|Skill|Agent|Task|SendMessage",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/guarda-tester.py\"",
+            "onFailure": "block"
           }
         ]
       }
     ],
     "PostToolUse": [
       {
-        "matcher": "Bash|Read|Edit|Write|Glob|Grep|WebSearch|WebFetch|mcp__.*",
+        "matcher": ".*",
         "hooks": [
           {
             "type": "command",
@@ -68,7 +101,7 @@
         ]
       },
       {
-        "matcher": "Agent",
+        "matcher": "Agent|SendMessage",
         "hooks": [
           {
             "type": "command",
@@ -81,11 +114,22 @@
         ]
       },
       {
-        "matcher": "Read|Grep|Glob|Bash|WebFetch|WebSearch|Edit|Write|Agent|mcp__.*",
+        "matcher": "Read|Grep|Glob|Bash|WebFetch|WebSearch|Edit|Write|Agent|Workflow|SendMessage|mcp__.*",
         "hooks": [
           {
             "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/delega-varredura.py\""
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/subagent-turn-budget.sh\""
           }
         ]
       }
@@ -116,6 +160,33 @@
           {
             "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/require-tester.py\""
+          }
+        ]
+      }
+    ],
+    "PreSkillShellCommand": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/deny-orchestrator-bash-writes.py\"",
+            "onFailure": "block"
+          },
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/guarda-scout.sh\"",
+            "onFailure": "block"
+          },
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/git-identidade-local.py\"",
+            "onFailure": "block"
+          },
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/guarda-dev-servidor.sh\"",
+            "onFailure": "block"
           }
         ]
       }

@@ -21,10 +21,10 @@ def caso(nome):
     return deco
 
 
-def roda(cwd, comando, agent_type=None, env=None, raiz_agent_type=None):
+def roda(cwd, comando, agent_type=None, env=None, raiz_agent_type=None, ferramenta="Bash"):
     """`agent_type` simula subagente (agent_type + agent_id); `raiz_agent_type` simula a raiz de
     `claude --agent X` (agent_type SEM agent_id)."""
-    payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": cwd,
+    payload = {"hook_event_name": "PreToolUse", "tool_name": ferramenta, "cwd": cwd,
                "tool_input": {"command": comando}}
     if agent_type:
         payload["agent_type"] = agent_type
@@ -69,9 +69,26 @@ NEGADOS = [
     "cd src && echo x > a.ts",
     "echo $(cat > src/a.ts)",
     "cat <<'EOF' > src/a.ts\n\"aspas soltas\nEOF",
+    # V-F1: construções de shell e verbos de leitura que gravam por opção
+    "trap 'rm -rf src' EXIT; sleep 1", "function f { rm src/a.ts; }; f", "coproc rm src/a.ts",
+    "busybox rm src/a.ts", "git diff --output=src/a.ts", "git show --output src/a.ts HEAD",
+    "git log --output=src/a.ts", "sort -o src/a.ts src/a.ts", "tree -o src/a.ts",
+    "eslint --fix", "eslint --fix src", "rtk lint --fix", "eslint -o src/r.ts src", "ruff format",
+    "ruff check --fix src", "prettier --write src", "prettier -w src/a.ts", "vitest -u",
+    "vitest run --update", "jest -u", "jest --updateSnapshot", "pnpm exec eslint --fix",
+    "npx prettier --write src", "uv run ruff format",
 ]
 
 LIBERADOS = [
+    # ssh/nix-shell são envoltórios: o comando remoto que só lê não vira escrita
+    "ssh host ls", "ssh host 'cat /etc/hostname'", "ssh host uptime",
+    "ssh -p 2222 user@host 'df -h'", "nix-shell -p jq --run 'jq . a.json'",
+    # V-F1: as mesmas ferramentas quando só leem
+    "git diff", "git diff --stat", "git log --oneline -5", "sort src/a.ts", "sort -u a.txt | head",
+    "eslint src", "eslint --fix-dry-run src", "vitest run", "jest --ci", "ruff check src",
+    "ruff format --check src", "ruff check --fix --diff src", "prettier --check src",
+    "trap 'echo fim' EXIT; ls", "function f { cat src/a.ts; }; f", "tree -L 2",
+    "git diff --output=.forge/d.md", "sort -o /tmp/s.txt src/a.ts", "pnpm run lint",
     "echo x > .forge/notas.md",
     "cmd 2>&1",
     "cmd > /dev/null",
@@ -89,7 +106,6 @@ LIBERADOS = [
     "cp a.ts .forge/a.md",
     "cp a.md docs/",
     "mv .forge/a.md .forge/b.md",
-    "cmd > $SAIDA",
     "echo x > /tmp/claude-1000/x/scratchpad/a.py",
     "git diff > /tmp/d.patch",
     "pnpm build 2>&1 | tee build.log",
@@ -100,8 +116,10 @@ LIBERADOS = [
     "git commit -m \"$(cat <<'EOF'\nfeat: x > y\nEOF\n)\"",
     "cd .forge && echo x > notas.md",
     "",
-    "echo 'aspas desbalanceadas",
 ]
+# R5 (mudança declarada): comando ilegível não é mais liberado calado; o núcleo levanta ValueError
+# e a guarda nega com `guarda falhou ao analisar` (falha fechada), na principal.
+ILEGIVEIS_NEGADOS = ["echo 'aspas desbalanceadas"]
 
 
 @caso("nega na principal: escrita de código por Bash")
@@ -109,6 +127,9 @@ def _nega():
     def corpo(d):
         for c in NEGADOS:
             ok(roda(d, c)[0], f"deveria negar: {c!r}")
+        for c in ILEGIVEIS_NEGADOS:
+            negou, saida = roda(d, c)
+            ok(negou and "guarda falhou ao analisar" in saida, f"ilegível deveria negar com motivo: {c!r}")
     com_repo(corpo)
 
 
@@ -127,6 +148,16 @@ def _subagente():
         for agente in ("dev", "tester"):
             for c in NEGADOS:
                 ok(not roda(d, c, agent_type=agente)[0], f"{agente} pode escrever: {c!r}")
+    com_repo(corpo)
+
+
+@caso("Monitor na principal: mesma regra do Bash (o comando roda no mesmo shell)")
+def _monitor():
+    def corpo(d):
+        for c in NEGADOS[:6]:
+            ok(roda(d, c, ferramenta="Monitor")[0], f"Monitor deveria negar: {c!r}")
+        for c in LIBERADOS[:6]:
+            ok(not roda(d, c, ferramenta="Monitor")[0], f"Monitor deveria liberar: {c!r}")
     com_repo(corpo)
 
 
@@ -294,6 +325,85 @@ def _regressao_repo_atual():
         ok(not roda(y, "echo x > src/a.ts", agent_type="dev")[0], "subagente livre")
     finally:
         shutil.rmtree(d)
+
+
+INLINE_NEGADOS = [
+    "python3 -c \"open('src/a.ts','w').write('x')\"",
+    "node -e \"require('fs').writeFileSync('src/a.ts','x')\"",
+    "perl -e 'open(F,\">src/a.ts\");print F 1'",
+    "python3 - <<'EOF'\nopen('src/a.ts','w').write('x')\nEOF",
+    "python3 -c \"from pathlib import Path; Path('src/a.ts').write_text('x')\"",
+    "python3 -c \"import os; os.remove('src/a.ts')\"",
+    "python3 -c \"import sys; open(sys.argv[1],'w').write('x')\" src/a.ts",  # alvo não literal
+    "sed -n 'w src/a.ts' package.json", "sed 's/a/b/w src/a.ts' package.json",
+    "sed -n -e '/x/W src/a.ts' package.json",
+    "awk 'BEGIN{system(\"echo x > src/a.ts\")}'", "awk 'BEGIN{print \"x\" > \"src/a.ts\"}'",
+    "awk '{print $1 > $2}' lista",
+    # R6: gravar por outro programa (heredoc ou -c), mesma regra do analisador inline
+    "python3 <<'EOF'\nimport os\nos.system('touch src/a.ts')\nEOF",
+    "python3 - <<EOF\nimport subprocess\nsubprocess.run('touch src/a.ts', shell=True)\nEOF",
+    "python3 <<-EOF\nimport subprocess\nsubprocess.run(['git', 'commit', '-m', 'x'])\nEOF",
+    "python3 -c \"import subprocess; subprocess.check_call(['rm', 'src/a.ts'])\"",
+    "python3 -c \"import shutil; shutil.move('src/a.ts', 'b')\"",
+    "node <<'EOF'\nrequire('child_process').execSync('touch src/a.ts > x')\nEOF",
+    "node -e \"require('child_process').spawnSync('touch', ['src/a.ts'])\"",
+]
+INLINE_LIVRES = [
+    "python3 - <<EOF\nimport json,sys; print(json.load(sys.stdin))\nEOF",
+    "python3 -c \"import subprocess; subprocess.run(['git', 'status'])\"",
+    "node <<'EOF'\nconsole.log(1)\nEOF",
+    "python3 -c \"print(1)\"", "python3 -c \"import json; print(json.dumps({'a': 1}))\"",
+    "node -e \"console.log(1)\"", "sed -n 1p package.json", "awk '{print $1}' package.json",
+    "echo x > /dev/null", "echo x > /tmp/notas.md",
+    "python3 -c \"open('/tmp/notas.md','w').write('x')\"",
+    "node -e \"require('fs').writeFileSync('/tmp/n.txt','x')\"",
+    "python3 - <<'EOF'\nopen('notas.md','w').write('x')\nEOF",
+    "sed -n 'w /tmp/saida.txt' package.json", "echo x > /dev/stderr", "echo x > /dev/fd/2",
+    "awk 'BEGIN{print \"x\" > \"/dev/stderr\"}'",
+]
+ESCAPES_DE_DEV = [
+    "echo x > /dev/shm/../../{raiz}/src/a.ts", "echo x > /dev/fd/../../{raiz}/src/a.ts",
+    "echo x > /proc/self/cwd/src/a.ts", "echo x > /proc/$$/cwd/src/a.ts",
+    "echo x > /proc/1234/cwd/src/a.ts", "echo x > /proc/self/root{raiz}/src/a.ts",
+]
+
+
+@caso("F-ORQ-1: interpretador inline, sed w e awk que gravam código são negados; controles livres")
+def _inline():
+    def corpo(d):
+        for c in INLINE_NEGADOS:
+            ok(roda(d, c)[0], f"deveria negar: {c!r}")
+        for c in INLINE_LIVRES:
+            ok(not roda(d, c)[0], f"deveria liberar: {c!r}")
+    com_repo(corpo)
+
+
+@caso("F-ORQ-5: /dev/<qualquer>/.. e /proc/<x>/cwd não escapam; /dev/null e cia. seguem livres")
+def _dev_proc():
+    def corpo(d):
+        for c in ESCAPES_DE_DEV:
+            ok(roda(d, c.format(raiz=d))[0], f"deveria negar: {c!r}")
+        ok(not roda(d, "echo x > /proc/self/cwd/notas.md")[0], "markdown pelo /proc segue livre")
+        ok(not roda(d, "echo x > /dev/tty")[0], "/dev/tty livre")
+    com_repo(corpo)
+
+
+@caso("F-EST-1: dev e tester não gravam, apagam nem movem sob a pasta de estado; o resto é livre")
+def _estado_subagente():
+    def corpo(d):
+        estado = os.path.join(d, "estado-forge")
+        os.makedirs(estado)
+        env = {"FORGE_STATE_DIR": estado}
+        for papel in ("dev", "tester", "outro"):
+            for c in (f"rm {estado}/pendente", f"echo '{{}}' > {estado}/pendente",
+                      f"mv {estado}/pendente /tmp/x", f"touch {estado}/pendente"):
+                ok(roda(d, c, agent_type=papel, env=env)[0], f"{papel} deveria ser negado: {c!r}")
+            for c in ("echo x > src/a.ts", "python3 -c \"print(1)\"", "rm -f src/a.ts",
+                      "echo x > /tmp/notas.md", "echo x > /dev/null"):
+                ok(not roda(d, c, agent_type=papel, env=env)[0], f"{papel} livre: {c!r}")
+        ok(roda(d, f"python3 -c \"import os; os.remove('{estado}/pendente')\"",
+                agent_type="dev", env=env)[0], "inline no estado também")
+    com_repo(corpo)
 
 
 @caso("payload ilegível não bloqueia nada")

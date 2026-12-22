@@ -1,0 +1,94 @@
+# CI do plugin: testes dos hooks e workflows, manifestos, CHANGELOG, gitleaks e validação.
+# Não chama modelo pago e não usa secret. Python, Node, git e jq são os do próprio runner.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CLAUDE_CODE_VERSION: "2.1.355"
+  GITLEAKS_VERSION: "8.30.1"
+  # SHA256 de gitleaks_8.30.1_linux_x64.tar.gz.
+  GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+
+jobs:
+  validar:
+    name: validar
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout (histórico completo, para o gitleaks)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Há casos que exercitam os guardas com zsh, que pode não vir no runner.
+      - name: Garante zsh e jq
+        run: |
+          if ! command -v zsh >/dev/null || ! command -v jq >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq zsh jq
+          fi
+
+      - name: Testes dos hooks e workflows
+        run: scripts/testar.sh
+
+      - name: Valida os JSON dos manifestos e dos hooks
+        run: |
+          python3 - <<'PY'
+          import json
+          import pathlib
+          import sys
+
+          padroes = (".claude-plugin/*.json", "plugins/*/.claude-plugin/*.json", "plugins/*/hooks/*.json")
+          arquivos = sorted(a for p in padroes for a in pathlib.Path(".").glob(p))
+          if not arquivos:
+              sys.exit("nenhum manifesto encontrado")
+          erros = 0
+          for arquivo in arquivos:
+              try:
+                  json.loads(arquivo.read_text(encoding="utf-8"))
+                  print(f"ok     {arquivo}")
+              except ValueError as erro:
+                  erros += 1
+                  print(f"::error file={arquivo}::JSON inválido: {erro}")
+          sys.exit(1 if erros else 0)
+          PY
+
+      - name: Confere a seção do CHANGELOG para a versão do plugin
+        run: |
+          versao="$(jq -er .version plugins/forge/.claude-plugin/plugin.json)"
+          if ! grep -qE "^## \[?${versao//./\\.}\]?([[:space:]]|$)" CHANGELOG.md; then
+            echo "::error file=CHANGELOG.md::falta a seção '## ${versao}' (versão de plugins/forge/.claude-plugin/plugin.json)"
+            exit 1
+          fi
+          echo "CHANGELOG.md tem a seção da versão ${versao}."
+
+      - name: Instala o gitleaks (binário do release, com checagem de checksum)
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/gitleaks.tar.gz" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum --check --strict -
+          sudo tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C /usr/local/bin gitleaks
+
+      - name: Gitleaks no histórico
+        run: gitleaks git --no-banner --redact .
+
+      - name: Valida o marketplace e os plugins com o Claude Code
+        run: |
+          # O npm 12 só roda o postinstall (que baixa o binário) com --allow-scripts; o npm 11 aceita a opção.
+          npm install -g --allow-scripts=@anthropic-ai/claude-code "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
+          claude --version
+          claude plugin validate .
+          claude plugin validate plugins/forge
+          claude plugin validate plugins/forge-frontend

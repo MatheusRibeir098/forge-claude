@@ -23,15 +23,47 @@ Uso:
     bin/forge-tokens --desde 2026-09-04      # só turnos a partir de uma data (antes/depois)
     bin/forge-tokens --json                  # saída em JSON
 
-O custo é a preço de lista da API (Opus 5 $5/$25, Sonnet 5 $2/$10, Haiku 4.5 $1/$5,
-cache read 0,1x input, cache write 1,25x em TTL de 5min e 2x em TTL de 1h). Num plano de
-assinatura você não paga isso — o valor serve para comparar as partes entre si.
+O custo é a preço de lista da API, por versão do modelo (entrada/saída por milhão de tokens):
+Fable 5.2 $8/$40, Opus 5.6 e 5.5 $4/$20, Opus 5 $5/$25, Sonnet 5.6, 5.5 e 5 $2/$10,
+Haiku 4.5 $1/$5. Haiku 5.5: $0,10/$0,50 em requisição com prompt de até 100 mil tokens e
+$0,50/$2,50 acima disso. Cache write: 1,25x a entrada (TTL de 5min) ou 2x (TTL de 1h).
+Cache read: 0,025x no Fable 5.1 e 5.2, 0,05x no Opus e Sonnet 5.5 e 5.6, 0,1x nos demais.
+Modelo fora da tabela é calculado com um preço aproximado e marcado como estimativa na saída.
+Não entram no cálculo: fast mode, inferência só nos EUA e preços de Bedrock ou Google Cloud.
+Num plano de assinatura você não paga isso — o valor serve para comparar as partes entre si.
 """
-import argparse, collections, glob, json, os, statistics, sys
+import argparse, collections, glob, json, os, re, statistics, sys
 
-# Preços de lista por milhão de tokens (entrada, saída); confira a página de preços da
-# Anthropic, podem mudar.
-PRICES = {"opus": (5.0, 25.0), "sonnet": (2.0, 10.0), "haiku": (1.0, 5.0)}
+# Preços de lista por milhão de tokens: (entrada, saída, multiplicador de cache read).
+# Fonte: https://platform.claude.com/docs/en/about-claude/pricing (consulta em 22/12/2026).
+PRICES = {
+    ("fable", 5, 2): (8.0, 40.0, 0.025),
+    ("fable", 5, 1): (10.0, 50.0, 0.025),
+    ("fable", 5, 0): (10.0, 50.0, 0.1),
+    ("opus", 5, 6): (4.0, 20.0, 0.05),
+    ("opus", 5, 5): (4.0, 20.0, 0.05),
+    ("opus", 5, 0): (5.0, 25.0, 0.1),
+    ("opus", 4, 8): (5.0, 25.0, 0.1),
+    ("opus", 4, 7): (5.0, 25.0, 0.1),
+    ("opus", 4, 6): (5.0, 25.0, 0.1),
+    ("opus", 4, 5): (5.0, 25.0, 0.1),
+    ("opus", 4, 1): (15.0, 75.0, 0.1),
+    ("opus", 4, 0): (15.0, 75.0, 0.1),
+    ("sonnet", 5, 6): (2.0, 10.0, 0.05),
+    ("sonnet", 5, 5): (2.0, 10.0, 0.05),
+    ("sonnet", 5, 0): (2.0, 10.0, 0.1),
+    ("sonnet", 4, 6): (3.0, 15.0, 0.1),
+    ("sonnet", 4, 5): (3.0, 15.0, 0.1),
+    ("sonnet", 4, 0): (3.0, 15.0, 0.1),
+    ("haiku", 5, 5): (0.10, 0.50, 0.1),
+    ("haiku", 4, 5): (1.0, 5.0, 0.1),
+}
+# Modelos com preço maior quando o prompt da requisição passa do limite.
+LONG_PROMPT_PRICES = {("haiku", 5, 5): (100_000, (0.50, 2.50, 0.1))}
+# Versão usada como aproximação quando a família é conhecida e a versão não.
+FAMILY_FALLBACK = {"fable": (5, 2), "opus": (5, 6), "sonnet": (5, 6), "haiku": (5, 5)}
+UNKNOWN_FALLBACK = ("opus", 5, 0)
+MODEL_PATTERN = re.compile(r"(fable|opus|sonnet|haiku)-(\d+)(?:-(\d{1,2})(?!\d))?")
 TURN_BUCKETS = [(1, 10), (11, 30), (31, 60), (61, 120), (121, 10**9)]
 
 # Tetos por papel, em CHAMADAS DE FERRAMENTA, copiados do hook
@@ -69,17 +101,33 @@ def role_cap_turns(subagent_type: str) -> float:
     return role_cap_toolcalls(subagent_type) * TURNS_PER_TOOLCALL
 
 
-def model_family(model: str) -> str:
-    m = (model or "").lower()
-    if "haiku" in m:
-        return "haiku"
-    if "sonnet" in m:
-        return "sonnet"
-    return "opus"
+def model_key(model: str) -> tuple[tuple[str, int, int], bool]:
+    """Retorna (chave em PRICES, se a versão é conhecida). Modelo fora da tabela recebe a
+    chave de aproximação e False."""
+    m = MODEL_PATTERN.search((model or "").lower())
+    if not m:
+        return UNKNOWN_FALLBACK, False
+    family = m.group(1)
+    key = (family, int(m.group(2)), int(m.group(3) or 0))
+    if key in PRICES:
+        return key, True
+    return (family, *FAMILY_FALLBACK[family]), False
 
 
-def scan_transcript(path: str, since: str | None):
-    """Retorna (tokens, custo, turnos) de um transcript."""
+def price_for(model: str, prompt_tokens: int = 0) -> tuple[float, float, float, bool]:
+    """(entrada, saída, multiplicador de cache read, preço conhecido) de uma requisição."""
+    key, known = model_key(model)
+    prices = PRICES[key]
+    if key in LONG_PROMPT_PRICES:
+        limit, long_prices = LONG_PROMPT_PRICES[key]
+        if prompt_tokens > limit:
+            prices = long_prices
+    return (*prices, known)
+
+
+def scan_transcript(path: str, since: str | None, estimated: collections.Counter):
+    """Retorna (tokens, custo, turnos) de um transcript. Soma em `estimated`, por modelo, o
+    custo calculado com preço aproximado."""
     tokens = collections.Counter()
     cost = 0.0
     turns = 0
@@ -106,11 +154,13 @@ def scan_transcript(path: str, since: str | None):
                 continue
             seen.add(msg_id)
         turns += 1
-        p_in, p_out = PRICES[model_family(msg.get("model"))]
         input_tok = u.get("input_tokens", 0) or 0
         output_tok = u.get("output_tokens", 0) or 0
         cache_read = u.get("cache_read_input_tokens", 0) or 0
         cache_write = u.get("cache_creation_input_tokens", 0) or 0
+        model = msg.get("model") or "?"
+        prompt_tok = input_tok + cache_read + cache_write
+        p_in, p_out, read_mult, known = price_for(model, prompt_tok)
         tokens["entrada"] += input_tok
         tokens["saida"] += output_tok
         tokens["cache_read"] += cache_read
@@ -126,8 +176,11 @@ def scan_transcript(path: str, since: str | None):
         else:
             write_cost = cache_write / 1e6 * p_in * 1.25
 
-        cost += input_tok / 1e6 * p_in + output_tok / 1e6 * p_out
-        cost += cache_read / 1e6 * p_in * 0.1 + write_cost
+        turn_cost = input_tok / 1e6 * p_in + output_tok / 1e6 * p_out
+        turn_cost += cache_read / 1e6 * p_in * read_mult + write_cost
+        cost += turn_cost
+        if not known and prompt_tok + output_tok:
+            estimated[model] += turn_cost
     return tokens, cost, turns
 
 
@@ -175,8 +228,9 @@ def main() -> int:
 
     orch_tokens, orch_cost, orch_turns = collections.Counter(), 0.0, 0
     orch_sessions = 0
+    estimated: collections.Counter = collections.Counter()
     for f in glob.glob(os.path.join(base_dir, "*.jsonl")):
-        t, c, n = scan_transcript(f, args.desde)
+        t, c, n = scan_transcript(f, args.desde, estimated)
         if not n:
             continue
         orch_sessions += 1
@@ -188,7 +242,7 @@ def main() -> int:
     invocations = []  # (subagent_type, turnos, custo)
     sub_tokens, sub_cost, sub_turns = collections.Counter(), 0.0, 0
     for f in glob.glob(os.path.join(base_dir, "*", "subagents", "*.jsonl")):
-        t, c, n = scan_transcript(f, args.desde)
+        t, c, n = scan_transcript(f, args.desde, estimated)
         if not n:
             continue
         subagent_type = "?"
@@ -235,6 +289,7 @@ def main() -> int:
             "tokens_entrada_total": total_input,
             "tokens_saida_total": total_output,
             "total_usd": round(total_cost, 2),
+            "modelos_estimados": {m: round(c, 2) for m, c in estimated.items()},
         }, indent=2, ensure_ascii=False))
         return 0
 
@@ -252,6 +307,10 @@ def main() -> int:
         print(f"{name:16}{'US$ '+format(cost,',.2f'):>12}{pct:>6.0f}%{turns:>9,}"
               f"{tk['cache_read']:>15,}{tk['cache_write']:>14,}")
     print(f"{'TOTAL':16}{'US$ '+format(total_cost,',.2f'):>12}")
+    if estimated:
+        print("\natenção: modelo sem preço na tabela; o custo dele é estimativa:")
+        for model, cost in estimated.most_common():
+            print(f"  {model}: US$ {cost:,.2f}")
 
     if by_type:
         print(f"\n--- por tipo de subagente ---")

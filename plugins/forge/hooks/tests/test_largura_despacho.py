@@ -240,12 +240,19 @@ def _prompt_sem_pedido():
         ok(not os.path.exists(flag(sb)), "a flag deveria ter sido apagada")
 
 
-@caso("regex do pedido: scout, invoca/invoke, subagente, agentes, paralelo (sem caixa)")
+@caso("regex do pedido: verbo de despacho no imperativo + o que despachar (sem caixa)")
 def _prompt_regex():
-    com = ["use um SCOUT", "Invoca o dev", "invoque o tester", "invoke tudo", "chame subagentes", "sub-agente aí",
-           "mande os agentes", "rode em Paralelo", "trabalho paralelizado"]
+    com = ["use um SCOUT", "Invoca o dev", "invoque o tester", "invoke the agents", "chame subagentes",
+           "bota um sub-agente aí", "mande os agentes", "rode em Paralelo", "paralelize o trabalho",
+           "use 3 scouts para ler o repo", "rode os testes em paralelo", "pode usar 4 agentes?",
+           "leia o repo usando scouts", "paraleliza isso", "ok, paraleliza a leitura"]
+    # T2 LD13-LD17: frase que só FALA de agentes não pede agentes
     sem = ["corrija o login", "o agente anterior falhou", "escoutar não conta",
-           "calcule a geometria do cubo", ""]
+           "calcule a geometria do cubo", "", "a invocacao do hook estourou o teto, por que?",
+           "quais agentes o plugin tem?", "o scout retornou PARCIAL, e agora?",
+           "o hook de subagente falhou", "trabalho paralelizado", "rode o pnpm dev",
+           "o hook invoca o agente errado", "o forge roda agentes em paralelo?",
+           "o hook paraleliza a leitura?"]
     for texto in com:
         with Sandbox() as sb:
             _, _, saida = roda(payload_prompt(texto), sb.estado)
@@ -254,6 +261,19 @@ def _prompt_regex():
         with Sandbox() as sb:
             rc, out, _ = roda(payload_prompt(texto), sb.estado)
             ok(rc == 0 and out.strip() == "", f"{texto!r} não pede agentes: {out!r}")
+
+
+@caso("notificação de tarefa de fundo não é o usuário: não cutuca nem apaga a flag")
+def _prompt_notificacao():
+    notificacao = ("<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n"
+                   "<summary>Agent \"use 3 scouts\" completed</summary>\n</task-notification>")
+    with Sandbox() as sb:
+        rc, out, _ = roda(payload_prompt(notificacao), sb.estado)
+        ok(rc == 0 and out.strip() == "", f"notificação cutucou: {out!r}")
+        ok(not os.path.exists(flag(sb)), "notificação gravou a flag")
+        roda(payload_prompt("use scouts"), sb.estado)
+        roda(payload_prompt(notificacao), sb.estado)
+        ok(os.path.isfile(flag(sb)), "notificação apagou o pedido anterior do usuário")
 
 
 @caso("prompt de subagente (agent_id) e prompt não-string -> silêncio")

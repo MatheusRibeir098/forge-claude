@@ -41,6 +41,11 @@ escreve o código nunca é quem confere se ficou certo.
 | **`tester`** | Confere a entrega no navegador real ou por contrato (API, CLI, MCP server, infra) e dá o veredito: `PASSOU`, `FALHOU` ou `BLOQUEADO`. | o fiscal |
 | **`scout`** | Lê, pesquisa e mapeia em volume, e volta só com o resumo. | o batedor |
 
+`dev` e `tester` usam o alias `sonnet` (Sonnet 5.6) e o `scout`, o alias `haiku` (Haiku 5.5). O
+`opus` (Opus 5.6) entra só em arquitetura ou Loop Travado, pelo parâmetro `model` da chamada
+`Agent`. Alias da mesma família da sessão herda a versão dela. Em Bedrock, Google Cloud, Foundry
+e Claude Platform on AWS, `haiku` ainda é o Haiku 4.5.
+
 Se o `tester` reprova, a tarefa volta para o `dev` com o defeito descrito. O ciclo só fecha
 com `PASSOU`.
 
@@ -205,7 +210,11 @@ delas.
 
 ### 1. Confira os pré-requisitos
 
-- [Claude Code](https://claude.com/claude-code) instalado.
+- [Claude Code](https://claude.com/claude-code) 2.1.354 ou mais novo, exigido para Opus 5.6 e
+  Sonnet 5.6. Essa versão já cobre os dois reforços das guardas: falhar fechado
+  (`onFailure: "block"`, da 2.1.295) e valer no comando que uma skill injeta com `` !`cmd` ``
+  (evento `PreSkillShellCommand`, da 2.1.332). Limite: comando de skill em PowerShell não passa
+  pelas guardas de shell (elas só leem bash), igual à ferramenta PowerShell no `PreToolUse`.
 - `python3` e `bash` no `PATH`. Os hooks usam só a biblioteca padrão.
 - `git`. Para criar ou mexer em projeto JavaScript, também `node` com `pnpm`.
 - Opcionais: [`rtk`](https://github.com/rtk-ai/rtk) e a extensão `claude-in-chrome`.

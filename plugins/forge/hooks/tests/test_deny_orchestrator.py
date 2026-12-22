@@ -383,6 +383,80 @@ def _g():
     ok(r.returncode == 0 and '"deny"' not in r.stdout, "payload ruim deveria passar calado")
 
 
+@caso("D24a FP-1: Write de 140 KB e 1 MB, do dev e do orquestrador, sem crash e com a decisão certa")
+def _payload_grande():
+    d = tempfile.mkdtemp(dir=BASE_FORA_DO_TMP)
+    try:
+        subprocess.run(["git", "init", "-q", d], check=True)
+        env = {**os.environ, "CLAUDE_PROJECT_DIR": d}
+        for tamanho in (140 * 1024, 1024 * 1024):
+            for alvo, agente, nega in (("src/a.ts", None, True), ("NOTAS.md", None, False),
+                                       ("src/a.ts", "dev", False)):
+                p = {"hook_event_name": "PreToolUse", "tool_name": "Write", "cwd": d,
+                     "tool_input": {"file_path": os.path.join(d, alvo), "content": "x" * tamanho}}
+                if agente:
+                    p.update(agent_id="agent-dev", agent_type=agente)
+                r = subprocess.run(["bash", HOOK], input=json.dumps(p), capture_output=True,
+                                   text=True, env=env)
+                ok(r.returncode == 0 and not r.stderr, f"{tamanho} {alvo}: rc={r.returncode} {r.stderr[:120]}")
+                ok(('"deny"' in r.stdout) == nega, f"{tamanho} {alvo} {agente}: {r.stdout[:80]}")
+                for outro in ("subagent-turn-budget.sh", "rtk-root.sh"):
+                    r = subprocess.run(["bash", os.path.join(os.path.dirname(HOOK), outro)],
+                                       input=json.dumps(p), capture_output=True, text=True,
+                                       env={**env, "FORGE_STATE_DIR": os.path.join(d, ".estado")})
+                    ok(r.returncode == 0 and not r.stderr, f"{outro} {tamanho}: {r.returncode} {r.stderr[:120]}")
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+@caso("(w) tool_input esquisito (W-esquisito-1102/1103): deny com motivo, sem traceback; subagente livre")
+def _w():
+    cwd = repo()
+    formas = ({"file_path": 42}, {"file_path": ["src/a.ts"]}, {"file_path": None, "notebook_path": 7},
+              "texto", ["x"], 42)
+    for forma in formas:
+        for agente in (None, "dev"):
+            payload = {"hook_event_name": "PreToolUse", "tool_name": "Write", "cwd": cwd,
+                       "tool_input": forma}
+            if agente:
+                payload.update(agent_type=agente, agent_id=f"agent-{agente}")
+            r = subprocess.run(["bash", HOOK], input=json.dumps(payload), capture_output=True,
+                               text=True)
+            ok(r.returncode == 0 and "Traceback" not in r.stderr,
+               f"{forma!r}/{agente}: rc={r.returncode} stderr={r.stderr[:200]}")
+            if agente is None and isinstance(forma, dict) and isinstance(forma.get("file_path"), (int, list)):
+                ok('"deny"' in r.stdout and "guarda falhou" not in r.stdout,
+                   f"{forma!r}: devia negar com motivo próprio: {r.stdout[:200]}")
+            if agente:
+                ok(r.stdout.strip() == "", f"{forma!r}/dev: subagente devia ficar livre: {r.stdout}")
+
+
+@caso("F-EST-1: Write/Edit/MultiEdit/NotebookEdit na pasta de estado são negados para todos")
+def _estado_para_todos():
+    d = repo()
+    try:
+        estado = os.path.join(d, "estado-forge")
+        os.makedirs(estado)
+        env = {"FORGE_STATE_DIR": estado}
+        for papel in (None, "dev", "tester", "outro"):
+            for ferramenta, campo in (("Write", "file_path"), ("Edit", "file_path"),
+                                      ("MultiEdit", "file_path"), ("NotebookEdit", "notebook_path")):
+                ok(roda(d, os.path.join(estado, "pendente"), agent_type=papel, tool=ferramenta,
+                        env=env, campo_caminho=campo), f"{papel}/{ferramenta} deveria ser negado")
+            ok(roda(d, os.path.join(estado, "x", "..", "pendente"), agent_type=papel, env=env),
+               f"{papel}: `..` não escapa")
+            ok(roda(d, "/proc/self/root" + os.path.join(estado, "pendente"), agent_type=papel,
+                    env=env), f"{papel}: /proc/self/root não escapa")
+        # controles: dev escreve código e orquestrador escreve markdown e /tmp, como antes
+        ok(not roda(d, "src/a.ts", agent_type="dev", env=env), "dev escreve código")
+        ok(not roda(d, "src/a.ts", agent_type="tester", env=env), "tester escreve")
+        ok(not roda(d, "notas.md", env=env), "orquestrador escreve markdown")
+        ok(not roda(d, os.path.join(tempfile.gettempdir(), "notas-f-est.md"), env=env), "/tmp livre")
+        ok(roda(d, "src/a.ts", env=env), "orquestrador segue barrado no código")
+    finally:
+        shutil.rmtree(d)
+
+
 if __name__ == "__main__":
     for nome, fn in casos:
         try:
