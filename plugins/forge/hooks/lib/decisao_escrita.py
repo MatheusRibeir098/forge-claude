@@ -4,7 +4,8 @@ Usada por DOIS hooks, para que a regra não diverja com o tempo:
   - deny-orchestrator-code-edits.sh   (Write|Edit)
   - deny-orchestrator-bash-writes.py  (Bash: redirecionamento, tee, sed -i, cp/mv/install)
 
-TRÊS MODOS, detectados pela raiz da sessão (cwd do payload, senão CLAUDE_PROJECT_DIR):
+TRÊS MODOS, detectados pela raiz da sessão (`raiz_do_payload`: CLAUDE_PROJECT_DIR, senão o
+toplevel git do cwd do payload, senão o cwd):
   fábrica     — raiz tem `projects/` E `templates/prompt.template.md` (layout do
                 Forge como fábrica standalone). Allowlist: */.forge/*, */prompt.md,
                 */templates/*, *.md, *.markdown — em qualquer lugar do repo.
@@ -46,6 +47,8 @@ por `Bash`. A exceção é estreita de propósito: só estes nomes, só na raiz.
 """
 import fnmatch
 import os
+import posixpath
+import re
 from typing import NamedTuple
 
 CONFIG_DO_SETUP = {".gitignore", os.path.join(".claude", "settings.json"),
@@ -55,9 +58,30 @@ CONFIG_DO_SETUP = {".gitignore", os.path.join(".claude", "settings.json"),
 
 
 def raiz_do_payload(payload):
-    """Cwd do payload (mais confiável), senão CLAUDE_PROJECT_DIR, senão o cwd do processo."""
-    root = payload.get("cwd") or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
-    return os.path.abspath(root)
+    """Raiz da sessão: CLAUDE_PROJECT_DIR, senão o toplevel git do cwd do payload, senão o cwd.
+
+    POR QUE NESTA ORDEM: o `cwd` do payload é o do shell, que muda com `cd src`. Usado como raiz,
+    `cd src` seguido de `echo x > ../lib.ts` (ou de um Write absoluto em `<raiz>/package.json`)
+    cairia "fora da raiz" e seria livre. CLAUDE_PROJECT_DIR é fixo na sessão; sem ele, o
+    toplevel git (primeiro ancestral com `.git`, pasta ou arquivo) é a melhor aproximação.
+    """
+    projeto = os.environ.get("CLAUDE_PROJECT_DIR")
+    if projeto:
+        return os.path.abspath(projeto)
+    cwd = payload.get("cwd") if isinstance(payload, dict) else None
+    cwd = os.path.abspath(cwd if isinstance(cwd, str) and cwd else os.getcwd())
+    return _toplevel_git(cwd) or cwd
+
+
+def _toplevel_git(pasta):
+    atual = pasta
+    while True:
+        if os.path.exists(os.path.join(atual, ".git")):
+            return atual
+        pai = os.path.dirname(atual)
+        if pai == atual:
+            return None
+        atual = pai
 
 
 def _eh_config_do_setup_exato(file_path, root):
@@ -240,3 +264,63 @@ def avalia_escrita(file_path, root, subagente=False):
     real = os.path.realpath(file_path if os.path.isabs(file_path)
                             else os.path.join(base, file_path))
     return _avalia_no_projeto(real, ctx[0], ctx[1])
+
+
+# --- estado dos hooks, dispositivos e /proc (valem para TODOS os papéis) ---------------------------
+DECISAO_ESTADO = Decisao(
+    False, "estado dos hooks do Forge",
+    "nada sob FORGE_STATE_DIR nem sob <XDG_RUNTIME_DIR|/run/user/UID|TMPDIR|/tmp>/forge: quem "
+    "grava ali são os próprios hooks (pendente, tester-em-andamento, vistos.json)")
+
+# Os únicos nós de /dev que contam como "não é escrita em arquivo".
+DISPOSITIVOS_LIVRES = frozenset({"/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty"})
+_DEV_FD = re.compile(r"^/dev/fd/[0-9]+$")
+# `/proc/<pid|self|$$>/cwd/...` é o cwd do processo; `/proc/*/root/...` é a raiz do sistema.
+_PROC_CWD_OU_ROOT = re.compile(r"^/proc/[^/]+/(cwd|root)(?:/(.*))?$", re.S)
+
+
+def dispositivo_livre(caminho):
+    """True só para o próprio nó (`/dev/null`, `/dev/stdout`, `/dev/stderr`, `/dev/tty`,
+    `/dev/fd/N`), depois de normalizar: `/dev/shm/../../repo/a.ts` não é dispositivo."""
+    if not isinstance(caminho, str) or not caminho.startswith("/"):
+        return False
+    normal = posixpath.normpath(caminho)
+    if caminho.startswith("//") and not caminho.startswith("///"):
+        normal = "/" + normal.lstrip("/")
+    return normal in DISPOSITIVOS_LIVRES or bool(_DEV_FD.match(normal))
+
+
+def alias_de_proc(caminho, cwd):
+    """Troca `/proc/<qualquer>/cwd/x` por `<cwd>/x` e `/proc/<qualquer>/root/x` por `/x`: o
+    `<qualquer>` pode ser `self`, um pid ou `$$`, e o alvo real é o mesmo. Outro caminho volta
+    igual."""
+    m = _PROC_CWD_OU_ROOT.match(posixpath.normpath(caminho)) if isinstance(caminho, str) else None
+    if m is None:
+        return caminho
+    resto = m.group(2) or ""
+    if m.group(1) == "root":
+        return "/" + resto
+    return posixpath.join(cwd, resto) if cwd else resto or "."
+
+
+def _pastas_de_estado():
+    """Onde os hooks guardam o estado da sessão (a mesma árvore do `require-tester.py`,
+    `_diretorio_de_estado`): `FORGE_STATE_DIR`, `${XDG_RUNTIME_DIR:-/run/user/$UID}/forge` e o
+    fallback `${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/forge`."""
+    xdg = os.environ.get("XDG_RUNTIME_DIR")
+    bases = [xdg or f"/run/user/{os.getuid()}", xdg or os.environ.get("TMPDIR") or "/tmp"]
+    pastas = [os.path.join(b, "forge") for b in bases] + [os.environ.get("FORGE_STATE_DIR")]
+    return {os.path.realpath(p) for p in pastas if p and os.path.isabs(p)}
+
+
+def toca_estado(absoluto):
+    """True se gravar/apagar `absoluto` (glob incluso) mexe numa pasta de estado: está dentro
+    dela ou é um ancestral dela (`rm -rf /run/user/1000`, `rm /run/user/1000/*`)."""
+    for alvo in {absoluto, os.path.realpath(absoluto)}:
+        partes = alvo.rstrip(os.sep).split(os.sep)
+        for pasta in _pastas_de_estado():
+            base = pasta.split(os.sep)
+            n = min(len(partes), len(base))
+            if all(fnmatch.fnmatchcase(base[k], partes[k]) for k in range(n)):
+                return True
+    return False

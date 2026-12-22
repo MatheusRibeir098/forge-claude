@@ -16,10 +16,14 @@ DOIS EVENTOS (o script despacha por `hook_event_name`)
       Lançamento em lote (2 ou mais `Agent` na mesma mensagem) não cutuca.
 
   UserPromptSubmit
-      Se o texto do usuário pede agentes (scout, invoque, subagente, agentes, paralelo), grava a
-      flag `pediu_agentes` da sessão e devolve a instrução de despachar 3 ou mais scouts. Se
-      não pede, apaga a flag. O `delega-varredura.py` lê a flag e baixa o limiar de leituras
-      seguidas da raiz de 8 para 3.
+      Se o texto do usuário PEDE agentes, grava a flag `pediu_agentes` da sessão e devolve a
+      instrução de despachar 3 ou mais scouts. Se não pede, apaga a flag. O
+      `delega-varredura.py` lê a flag e baixa o limiar de leituras seguidas da raiz de 8 para 3.
+      Pedir é verbo de despacho no imperativo + o que despachar, na mesma oração ("use 3
+      scouts", "rode em paralelo", "invoque o tester"), ou "com/usando N agentes". Frase que só
+      FALA de agentes ("quais agentes o plugin tem?", "o scout retornou PARCIAL") não pede.
+      Notificação do sistema que chega como prompt (`<task-notification>` de tarefa de fundo)
+      não é o usuário falando: não cutuca e não mexe na flag.
 
 ESTADO — mesmo diretório do `delega-varredura.py`, para os dois enxergarem a flag:
 `FORGE_STATE_DIR` explícito (como está) > `XDG_RUNTIME_DIR` > `TMPDIR` > `/tmp`, sob
@@ -39,8 +43,28 @@ TIPOS_COM_PLANO = frozenset({"general-purpose", "Explore"})
 PREFIXO_FORGE = "forge:"
 
 RE_SESSAO_INVALIDA = re.compile(r"[^A-Za-z0-9_-]")
+# o que se despacha: agentes por nome, ou o modo (paralelo, lote)
+_ALVO = (r"(?:scouts?|sub-?agentes?|sub-?agents?|agentes?|agents?|paralel\w*|em\s+lote"
+         r"|(?:o|os|um|uns|\d+)\s+(?:devs?|testers?)\b(?!\s+server))")
+# imperativo formal/subjuntivo: inequívoco em qualquer ponto da frase
+_VERBO_FORMAL = (r"(?:usem?|disparem?|despachem?|rodem?|lancem?|invoquem?|invoke|chamem?"
+                 r"|mandem?|ponham?|coloquem?|deleguem?|spawn)")
+# imperativo informal = 3ª pessoa do indicativo ("o hook invoca"): só no início da oração;
+# "paraleliza" também, e sozinho já pede ("paraleliza isso")
+_VERBO_INFORMAL = (r"(?:usa|usar|dispara|disparar|despacha|despachar|roda|rodar|lan[çc]a"
+                   r"|lan[çc]ar|invoca|invocar|chama|chamar|manda|mandar|bota|botar|p[õo]e"
+                   r"|delega|delegar)")
+_INICIO_DA_ORACAO = (r"(?:^\s*|[.,;:!?\n]\s*|\b(?:e|pode|podes|poderia|podemos|vamos|bora"
+                     r"|quero|queria|tente|tenta|favor|agora|ent[ãa]o)\s+)")
 RE_PEDIDO_DE_AGENTES = re.compile(
-    r"\bscouts?\b|\binvo(?:ca|que|ke)|\bsub-?agentes?\b|\bagentes\b|\bparalel", re.I)
+    rf"(?:\b{_VERBO_FORMAL}|{_INICIO_DA_ORACAO}{_VERBO_INFORMAL})\b[^.;:!?\n]{{0,60}}?\b{_ALVO}"
+    r"|\b(?:com|usando|via)\s+(?:\d+\s+|uns?\s+|umas?\s+|os\s+|v[áa]rios\s+|alguns\s+)?"
+    r"(?:scouts?|sub-?agentes?|agentes?|agents?)\b"
+    rf"|\bparaleliz(?:e|em|ar)\b|{_INICIO_DA_ORACAO}paraleliza\b",
+    re.I)
+# o runtime entrega notificação de tarefa de fundo como prompt; não é o usuário pedindo nada
+RE_NOTIFICACAO_DO_SISTEMA = re.compile(
+    r"^\s*<(?:task-notification|system-reminder|local-command-std\w+|bash-std\w+)\b")
 
 TEXTO_AGENTE_SOZINHO = (
     "Saiu 1 agente sozinho. Há outras frentes ou tarefas prontas? Se sim, despache juntas na "
@@ -74,6 +98,8 @@ def _emitir(evento: str, texto: str) -> None:
 
 def _tratar_prompt(d: dict) -> int:
     prompt = d.get("prompt")
+    if isinstance(prompt, str) and RE_NOTIFICACAO_DO_SISTEMA.match(prompt):
+        return 0  # não é mensagem do usuário: nem cutuca nem apaga o pedido anterior
     pasta = _diretorio_de_estado(d.get("session_id"))
     flag = pasta / NOME_FLAG
     if not isinstance(prompt, str) or not RE_PEDIDO_DE_AGENTES.search(prompt):

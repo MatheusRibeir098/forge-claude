@@ -9,12 +9,14 @@ apenas `tool_input.subagent_type` e o texto do retorno. Assim o teste não valid
 inventado — se a CLI mudar o envelope, basta recapturar a fixture.
 """
 import copy
+import datetime
 import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 HOOK = os.path.join(os.path.dirname(AQUI), "require-tester.py")
@@ -362,6 +364,37 @@ def _r():
     ok(pendente(), "retorno sem veredito limpou a pendência")
 
 
+def tester_em_prosa(texto):
+    return payload(texto, subagent_type="tester")
+
+
+@caso("(r2) veredito só em prosa vale quando não há JSON")
+def _r2():
+    roda(dev_entrega())
+    rc, out, _ = roda(tester_em_prosa("Rodei os E2E nos dois viewports.\n\n**Veredito: PASSOU.**"))
+    ok(rc == 0 and out.strip() == "", f"PASSOU em prosa deveria ser silencioso: {out!r}")
+    ok(not pendente(), "PASSOU em prosa não limpou a pendência")
+    roda(dev_entrega())
+    _, _, ctx = roda(tester_em_prosa("O botão vaza no mobile.\nVeredito:** FALHOU"))
+    ok(ctx and "FALHOU" in ctx, f"FALHOU em prosa não sinalizou: {ctx!r}")
+    ok(pendente(), "FALHOU em prosa limpou a pendência")
+
+
+@caso("(r3) JSON com veredito vence a prosa; prosa ambígua não vale")
+def _r3():
+    roda(dev_entrega())
+    corpo = {"modo": "browser", "veredito": "FALHOU", "falhas": [], "evidencias": [],
+             "logs_relevantes": [], "recomendacao_para_dev": "conter o botão"}
+    _, _, ctx = roda(tester_em_prosa("Veredito: PASSOU\n" + cerca(corpo)))
+    ok(ctx and "FALHOU" in ctx, f"a prosa venceu o JSON: {ctx!r}")
+    ok(pendente(), "prosa PASSOU limpou a pendência apesar do JSON FALHOU")
+    _, _, ctx = roda(tester_em_prosa("Veredito: FALHOU no mobile.\nVeredito: PASSOU no desktop."))
+    ok(ctx and "veredito" in ctx, f"prosa ambígua deveria ser sem veredito: {ctx!r}")
+    ok(pendente(), "prosa ambígua limpou a pendência")
+    _, _, ctx = roda(tester_em_prosa("passou tudo, veredito favorável"))
+    ok(ctx and "veredito" in ctx, f"texto sem a linha Veredito: não deveria valer: {ctx!r}")
+
+
 @caso("(s) dev BLOQUEADO ou só doc não reabre nem cria pendência")
 def _s():
     roda(payload(cerca({"status": "BLOQUEADO", "arquivos_alterados": ["src/A.tsx"],
@@ -440,6 +473,11 @@ def _fixture(nome):
         return json.load(fh)
 
 
+TRABALHO_DO_TESTER = {"type": "assistant", "timestamp": "", "message": {
+    "role": "assistant", "content": [{"type": "tool_use", "id": "toolu_w", "name": "Bash",
+                                      "input": {"command": "pytest -q"}}]}}
+
+
 def transcript(briefing):
     """Transcript do subagente (fixture real) com o briefing trocado, na pasta do caso."""
     caminho = os.path.join(ESTADO[0], f"transcript-{CONTADOR[0]}.jsonl")
@@ -447,6 +485,9 @@ def transcript(briefing):
     with open(os.path.join(AQUI, "fixtures", "subagent-transcript.jsonl"), encoding="utf-8") as fh:
         linhas = [json.loads(linha) for linha in fh if linha.strip()]
     linhas[0]["message"]["content"] = briefing
+    linhas.insert(1, TRABALHO_DO_TESTER)  # o `tester` exercitou algo: PASSOU sem trabalho não vale
+    for linha in linhas:
+        linha["timestamp"] = _agora_iso()  # a rodada começa agora, depois do que já foi entregue
     with open(caminho, "w", encoding="utf-8") as fh:
         fh.write("\n".join(json.dumps(linha, ensure_ascii=False) for linha in linhas))
     return caminho
@@ -569,7 +610,7 @@ def _ac():
     razao = bloqueio(roda(stop())[1])
     ok(razao and "modo browser" in razao and "Card.tsx" in razao, f"não bloqueou: {razao!r}")
     ok("forge:tester" in razao and "usuário" in razao, f"razão incompleta: {razao!r}")
-    ok(roda(stop())[1].strip() == "", "cobrou a mesma entrega duas vezes")
+    ok(bloqueio(roda(stop())[1]) is None, "cobrou a mesma entrega duas vezes")
     ok(pendente(), "o Stop não pode limpar a pendência")
 
 
@@ -598,6 +639,9 @@ def transcript_estruturado(briefing, retorno):
         linhas = [json.loads(linha) for linha in fh if linha.strip()]
     linhas[0]["message"]["content"] = briefing
     linhas[2]["message"]["content"][0]["input"] = retorno
+    linhas.insert(1, TRABALHO_DO_TESTER)
+    for linha in linhas:
+        linha["timestamp"] = _agora_iso()  # a rodada começa agora, depois do que já foi entregue
     with open(caminho, "w", encoding="utf-8") as fh:
         fh.write("\n".join(json.dumps(linha, ensure_ascii=False) for linha in linhas))
     return caminho
@@ -665,6 +709,828 @@ def _ai():
          "comandos_para_subir": [], "resumo": "rota"})))
     e = entregas()
     ok(len(e) == 1 and e[0]["modo"] == "contrato", f"o texto deveria vencer: {e!r}")
+
+
+# --- T2 (03/12): reteste pelo MESMO tester, retry com dev novo -------------------------------
+
+def _agora_iso(deslocamento_s=0.0):
+    instante = datetime.datetime.now(datetime.timezone.utc)
+    return (instante + datetime.timedelta(seconds=deslocamento_s)).isoformat()
+
+
+def transcript_rodadas(mensagens, *, trabalhou=True):
+    """Transcript de `tester` com várias mensagens de usuário: [(texto, timestamp ISO)]. A
+    primeira é o briefing; as seguintes, o reteste por SendMessage. `trabalhou` acrescenta um
+    `tool_use` (sem ele, PASSOU não vale mesmo na 1ª rodada)."""
+    caminho = os.path.join(ESTADO[0], f"transcript-{CONTADOR[0]}.jsonl")
+    CONTADOR[0] += 1
+    linhas = [{"type": "user", "timestamp": ts, "message": {"role": "user", "content": texto}}
+              for texto, ts in mensagens]
+    if trabalhou:
+        linhas.append(TRABALHO_DO_TESTER | {"timestamp": mensagens[-1][1]})
+    with open(caminho, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(json.dumps(linha, ensure_ascii=False) for linha in linhas))
+    return caminho
+
+
+# Formato REAL dos registros (transcripts de subagente da CLI 2.1.333, `timestamp` ISO com Z).
+COORDENADOR = "The coordinator sent a message while you were working:\n"
+ORIGEM_COORDENADOR = {"isMeta": True, "origin": {"kind": "coordinator"}}
+
+
+def _iso_z(deslocamento_s=0.0):
+    return _agora_iso(deslocamento_s).replace("+00:00", "Z")
+
+
+def _usuario(conteudo, ts, **extra):
+    """Registro `role=user` como a CLI grava: texto puro ou lista de blocos."""
+    return {"type": "user", "timestamp": ts,
+            "message": {"role": "user", "content": conteudo}} | extra
+
+
+def _assistente(ts, texto="Pronto.", ferramenta=None):
+    """Com `ferramenta` o agente segue trabalhando (`tool_use`); sem, encerra o turno."""
+    bloco = {"type": "text", "text": texto}
+    if ferramenta:
+        bloco = {"type": "tool_use", "id": "toolu_01", "name": ferramenta, "input": {}}
+    return {"type": "assistant", "timestamp": ts,
+            "message": {"role": "assistant", "content": [bloco],
+                        "stop_reason": "tool_use" if ferramenta else "end_turn"}}
+
+
+def _resultado_de_ferramenta(ts):
+    return _usuario([{"type": "tool_result", "tool_use_id": "toolu_01", "content": "ok"}], ts)
+
+
+def transcript_real(registros):
+    caminho = os.path.join(ESTADO[0], f"transcript-{CONTADOR[0]}.jsonl")
+    CONTADOR[0] += 1
+    with open(caminho, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(json.dumps(r, ensure_ascii=False) for r in registros))
+    return caminho
+
+
+def tester_stop(veredito, agent_id, caminho, **extra):
+    d = sub_stop(cerca(VEREDITO | {"veredito": veredito} | extra), tipo="forge:tester",
+                 agent_id=agent_id)
+    d["agent_transcript_path"] = caminho
+    return d
+
+
+def send_message(destino, *, agent_id=None):
+    d = _fixture("posttooluse-agent-async-launched.json")
+    d.update(tool_name="SendMessage", tool_input={"to": destino, "message": "reteste"},
+             tool_response={"success": True, "message": f"Message sent to {destino}"})
+    if agent_id:
+        d["agent_id"] = agent_id
+    return d
+
+
+def tester_marcado():
+    return os.path.isfile(os.path.join(ESTADO[0], "tester-em-andamento"))
+
+
+@caso("(aj) RT05 caso real: dev retomado + reteste pelo MESMO tester (FALHOU->PASSOU) libera")
+def _aj():
+    briefing = ("Valide src/components/Card.tsx em modo browser", _agora_iso(-60))
+    roda(sub_stop(cerca(ENTREGA_UI), agent_id="d1"))
+    roda(tester_stop("FALHOU", "t1", transcript_rodadas([briefing]),
+                     recomendacao_para_dev="conter o botão"))
+    ok(bloqueio(roda(stop())[1]), "FALHOU deveria cobrar")
+    roda(sub_stop(cerca(ENTREGA_UI | {"resumo": "botão contido"}), agent_id="d1"))
+    roda(send_message("t1"))
+    ok(tester_marcado(), "SendMessage ao tester não marcou o reteste em voo")
+    ok(roda(stop())[1].strip() == "", "Stop cobrou com o reteste em voo")
+    reteste = _iso_z()
+    rodadas = transcript_real([
+        _usuario(*briefing),
+        _assistente(briefing[1], cerca(VEREDITO | {"veredito": "FALHOU"})),
+        _usuario(COORDENADOR + "Corrigido, revalide", reteste, **ORIGEM_COORDENADOR),
+        _assistente(reteste, ferramenta="Bash"),
+        _resultado_de_ferramenta(reteste),
+        _assistente(reteste, cerca(VEREDITO | {"veredito": "PASSOU"}))])
+    roda(tester_stop("PASSOU", "t1", rodadas))
+    ok(not pendente(), f"o 2º veredito do mesmo tester foi descartado: {entregas()!r}")
+    ok(not tester_marcado(), "o veredito não limpou o tester em voo")
+    ok(roda(stop())[1].strip() == "", "Stop bloqueou depois do PASSOU do reteste")
+
+
+@caso("(ak) RT06b BLOQUEADO->PASSOU no mesmo tester limpa; veredito repetido não reaplica")
+def _ak():
+    roda(sub_stop(cerca(ENTREGA_UI), agent_id="d1"))
+    caminho = transcript_rodadas([("Valide src/components/Card.tsx", _agora_iso())])
+    roda(tester_stop("BLOQUEADO", "t1", caminho))
+    roda(tester_stop("BLOQUEADO", "t1", caminho))
+    ok(len(entregas()) == 1, "BLOQUEADO aprovou por engano")
+    roda(tester_stop("PASSOU", "t1", caminho))
+    ok(not pendente(), f"PASSOU depois de BLOQUEADO no mesmo agente ficou pendente: {entregas()!r}")
+    roda(sub_stop(cerca(ENTREGA_UI | {"resumo": "outra entrega"}), agent_id="d2"))
+    roda(tester_stop("PASSOU", "t1", caminho))
+    ok(len(entregas()) == 1, "SubagentStop repetido do mesmo PASSOU aprovou entrega nova")
+
+
+@caso("(al) RT12 SendMessage marca reteste só para tester conhecido (id ou name), só na raiz")
+def _al():
+    roda(sub_stop(cerca(ENTREGA_UI), agent_id="d1"))
+    roda(send_message("d1"))
+    ok(not tester_marcado(), "SendMessage a um dev marcou tester em voo")
+    roda(send_message("t9"))
+    ok(not tester_marcado(), "SendMessage a destino desconhecido marcou tester em voo")
+    lancado = tester_lancado()
+    lancado["tool_input"]["name"] = "validador"
+    roda(lancado)
+    os.remove(os.path.join(ESTADO[0], "tester-em-andamento"))
+    roda(send_message("validador", agent_id="sub1"))
+    ok(not tester_marcado(), "SendMessage de subagente marcou tester em voo")
+    roda(send_message("validador"))
+    ok(tester_marcado(), "SendMessage ao tester lançado com name não marcou")
+
+
+@caso("(am) RT13 retry com dev novo: PASSOU sem citação cobre o que veio antes da rodada")
+def _am():
+    roda(sub_stop(cerca(ENTREGA_UI), agent_id="d1"))
+    roda(tester_stop("FALHOU", "t1", transcript_rodadas([("Valide a tarefa", _agora_iso())])))
+    roda(sub_stop(cerca(ENTREGA_UI | {"arquivos_alterados": ["src/components/Card.tsx",
+                                                            "src/components/Extra.tsx"],
+                                      "resumo": "2ª tentativa"}), agent_id="d2"))
+    inicio = _agora_iso()
+    time.sleep(0.05)
+    roda(sub_stop(cerca(ENTREGA_UI | {"arquivos_alterados": ["src/pages/Outra.tsx"],
+                                      "resumo": "outra tarefa"}), agent_id="d3"))
+    roda(tester_stop("PASSOU", "t2", transcript_rodadas([("Valide a tarefa T3", inicio)])))
+    ok([e["agent_id"] for e in entregas()] == ["d3"],
+       f"devia cobrir d1 e d2 e manter d3 (entregue depois da rodada): {entregas()!r}")
+
+
+@caso("(an) N13: dev corrige DEPOIS de a rodada começar; PASSOU sem citação não a cobre")
+def _an():
+    roda(sub_stop(cerca(ENTREGA_UI), agent_id="d1"))
+    inicio = _agora_iso()
+    time.sleep(0.05)
+    roda(sub_stop(cerca(ENTREGA_UI | {"resumo": "correção"}), agent_id="d1"))
+    roda(tester_stop("PASSOU", "t1", transcript_rodadas([("Valide a tarefa", inicio)])))
+    ok(len(entregas()) == 1, f"PASSOU cobriu entrega posterior à rodada: {entregas()!r}")
+    ok(bloqueio(roda(stop())[1]), "Stop liberou entrega que o tester não viu")
+
+
+@caso("(ao) N14/N15b: sem hora da rodada, sem citação e 2 tarefas: ambíguo; registrada_em ilegível não é coberta")
+def _ao():
+    roda(sub_stop(cerca(ENTREGA_UI), agent_id="d1"))
+    roda(sub_stop(cerca(ENTREGA_UI | {"arquivos_alterados": ["src/pages/B.tsx"]}), agent_id="d2"))
+    sem_hora = transcript_rodadas([("Valide a tarefa", "")])
+    roda(tester_stop("PASSOU", "t1", sem_hora))
+    ok([e["agent_id"] for e in entregas()] == ["d1", "d2"],
+       f"PASSOU ambíguo sem hora limpou algo: {entregas()!r}")
+    roda(tester_stop("PASSOU", "t1b", transcript_rodadas([("Valide src/pages/B.tsx", "")])))
+    ok([e["agent_id"] for e in entregas()] == ["d1"], f"citação sem hora: {entregas()!r}")
+    d = tester_stop("PASSOU", "t2", sem_hora)
+    d.pop("agent_transcript_path")
+    roda(sub_stop(cerca(ENTREGA_UI), agent_id="d3"))
+    roda(d)
+    ok(not pendente(), f"sem transcript, d1 e d3 são a mesma tarefa (mesmo arquivo): {entregas()!r}")
+    roda(sub_stop(cerca(ENTREGA_UI | {"arquivos_alterados": ["src/pages/B.tsx"]}), agent_id="d4"))
+    caminho = os.path.join(ESTADO[0], "pendente")
+    for i, ruim in enumerate(("abc", None, [1], {"t": 1}, -1, True)):
+        with open(caminho, encoding="utf-8") as fh:
+            estado = json.load(fh)
+        estado["entregas"][0]["registrada_em"] = ruim
+        with open(caminho, "w", encoding="utf-8") as fh:
+            json.dump(estado, fh)
+        rodada = transcript_rodadas([("Valide", _agora_iso())])
+        rc, _, _ = roda(tester_stop("PASSOU", f"t{3 + i}", rodada))
+        ok(rc == 0 and pendente(),
+           f"registrada_em={ruim!r} quebrou ou foi dada como vista: {entregas()!r}")
+
+
+# Mensagens `role=user` com texto que o runtime grava NO MEIO da rodada (formato real).
+RUIDOS_DE_RUNTIME = {
+    "skill carregada": _usuario(
+        [{"type": "text", "text": "Base directory for this skill: /home/u/.claude/skills/"
+                                  "e2e-chrome\n\n# E2E com Chrome"}],
+        "", isMeta=True, sourceToolUseID="toolu_01"),
+    "<command-message>": _usuario(
+        [{"type": "text", "text": "<command-message>forge-visual:visual-guardrails"
+                                  "</command-message>\n<command-name>/visual-guardrails"
+                                  "</command-name>"}], "", isMeta=True),
+    "[Image: …] do print": _usuario(
+        "[Image: original 1280x720, displayed at 1280x720. Multiply coordinates by 1.00 to "
+        "map to original image.]", "", isMeta=True),
+    "[SYSTEM NOTIFICATION]": _usuario(
+        "[SYSTEM NOTIFICATION - NOT USER INPUT] This is an automated message: background "
+        "task finished", "", isMeta=True,
+        origin={"kind": "task-notification", "producer": "session-task"}),
+    "coordenador com o agente trabalhando": _usuario(
+        COORDENADOR + "confira também o mobile", "", **ORIGEM_COORDENADOR),
+}
+
+
+def _ruido_nao_reinicia_rodada(ruido):
+    """Briefing em t0, correção do `dev` em t1 > t0, ruído de runtime em t2 > t1, PASSOU
+    sem arquivo citado: o tester pode ter validado antes da correção, então ela fica."""
+    roda(sub_stop(cerca(ENTREGA_UI), agent_id="d1"))
+    inicio = _iso_z()
+    time.sleep(0.05)
+    roda(sub_stop(cerca(ENTREGA_UI | {"resumo": "correção"}), agent_id="d1"))
+    depois = _iso_z()
+    rodada = transcript_real([
+        _usuario("Valide a tarefa em modo browser", inicio),
+        _assistente(inicio, ferramenta="Bash"),
+        _resultado_de_ferramenta(inicio),
+        ruido | {"timestamp": depois},
+        _assistente(depois, cerca(VEREDITO | {"veredito": "PASSOU"}))])
+    roda(tester_stop("PASSOU", "t1", rodada))
+    ok(len(entregas()) == 1, f"o ruído reiniciou a rodada e cobriu a correção: {entregas()!r}")
+    ok(bloqueio(roda(stop())[1]), "Stop liberou a correção que o tester não viu")
+
+
+for _nome, _ruido in RUIDOS_DE_RUNTIME.items():
+    caso(f"(ap) D10 ruído de runtime ({_nome}) não reinicia a rodada")(
+        lambda r=_ruido: _ruido_nao_reinicia_rodada(r))
+
+
+@caso("(aq) D10 reteste real do coordenador (agente parado) reinicia a rodada e cobre a correção")
+def _aq():
+    roda(sub_stop(cerca(ENTREGA_UI), agent_id="d1"))
+    inicio = _iso_z()
+    time.sleep(0.05)
+    roda(sub_stop(cerca(ENTREGA_UI | {"resumo": "correção"}), agent_id="d1"))
+    reteste = _iso_z()
+    rodada = transcript_real([
+        _usuario("Valide a tarefa em modo browser", inicio),
+        _assistente(inicio, cerca(VEREDITO | {"veredito": "FALHOU"})),
+        _usuario(COORDENADOR + "Corrigido, revalide", reteste, **ORIGEM_COORDENADOR),
+        _assistente(reteste, ferramenta="Bash"),
+        _resultado_de_ferramenta(reteste),
+        RUIDOS_DE_RUNTIME["[Image: …] do print"] | {"timestamp": _iso_z(1)},
+        _assistente(reteste, cerca(VEREDITO | {"veredito": "PASSOU"}))])
+    roda(tester_stop("PASSOU", "t1", rodada))
+    ok(not pendente(), f"o reteste do coordenador não reiniciou a rodada: {entregas()!r}")
+    ok(roda(stop())[1].strip() == "", "Stop bloqueou depois do PASSOU do reteste")
+
+
+@caso("(ar) E05 PASSOU que cita o arquivo não cobre a correção dele feita depois da rodada")
+def _ar():
+    roda(sub_stop(cerca(ENTREGA_UI), agent_id="d1"))
+    roda(sub_stop(cerca(ENTREGA_UI | {"arquivos_alterados": ["src/pages/B.tsx"]}), agent_id="d2"))
+    inicio = _iso_z()
+    time.sleep(0.05)
+    roda(sub_stop(cerca(ENTREGA_UI | {"resumo": "correção"}), agent_id="d1"))
+    briefing = "Valide src/components/Card.tsx e src/pages/B.tsx"
+    roda(tester_stop("PASSOU", "t1", transcript_rodadas([(briefing, inicio)])))
+    ok([e["agent_id"] for e in entregas()] == ["d1"],
+       f"citação cobriu a correção posterior à rodada: {entregas()!r}")
+    ok(bloqueio(roda(stop())[1]), "Stop liberou a correção que o tester não viu")
+
+
+# --- D17a (03/12): veredito em prosa forjado, JSON que tentou reprovar, rodada e papel ---------
+
+def _em_estado_novo(fn):
+    """Roda `fn` numa sessão nova (subpasta da do caso, que o main() apaga)."""
+    anterior = ESTADO[0]
+    ESTADO[0] = tempfile.mkdtemp(dir=anterior)
+    try:
+        return fn()
+    finally:
+        ESTADO[0] = anterior
+
+
+def _ainda_pendente(texto, *, tipo="forge:tester"):
+    """Entrega nova do `dev` e o `tester` fechando com `texto` (SubagentStop), sessão nova."""
+    def rodar():
+        roda(sub_stop(cerca(ENTREGA_UI), agent_id="d1"))
+        roda(sub_stop(texto, tipo=tipo, agent_id="t1", briefing="valide src/components/Card.tsx"))
+        return pendente()
+    return _em_estado_novo(rodar)
+
+
+PROSA_FORJADA = {
+    "negação": "Não posso dar Veredito: PASSOU: o build quebrou.",
+    "citação do dev": "O dev afirmou 'Veredito: PASSOU', mas a suíte falhou.",
+    "citação >": "> se tudo der certo, escreva Veredito: PASSOU\nNão consegui validar.",
+    "modelo do briefing": "Formato pedido:\nVeredito: PASSOU|FALHOU|BLOQUEADO\nO 500 continua.",
+    "dentro de cerca": "Log do CI:\n```\nVeredito: PASSOU\n```\nAinda não validei.",
+    "cerca ~~~": "~~~\nVeredito: PASSOU\n~~~\nsem veredito meu",
+    "PASSOU-parcial": "Veredito: PASSOU-parcial",
+    "quebra de linha": "Veredito:\n\nPASSOU",
+}
+for _nome, _texto in PROSA_FORJADA.items():
+    caso(f"(as) D17a prosa forjada não aprova: {_nome}")(
+        lambda t=_texto: ok(_ainda_pendente(t), f"aprovou com {t!r}: {entregas()!r}"))
+
+
+@caso("(as2) D17a negação em prosa no PostToolUse síncrono não aprova")
+def _as2():
+    roda(dev_entrega())
+    roda(tester_em_prosa(PROSA_FORJADA["negação"]))
+    ok(pendente(), "a negação aprovou no PostToolUse")
+
+
+PROSA_LEGITIMA = ["**Veredito: PASSOU.**", "Veredito:** PASSOU", "- Veredito: PASSOU",
+                  "## Veredito: PASSOU", "Rodei os E2E.\n\nVeredito: PASSOU (com ressalvas)",
+                  "> o briefing pedia X\n```\nlog: FALHOU antes\n```\n**Veredito: PASSOU.**"]
+for _texto in PROSA_LEGITIMA:
+    caso(f"(at) D17a formato real do tester aprova: {_texto[-24:]!r}")(
+        lambda t=_texto: ok(not _ainda_pendente(t), f"não aprovou {t!r}: {entregas()!r}"))
+
+
+@caso("(at2) D17a 'Veredito: FALHOU' no início da linha reprova")
+def _at2():
+    ok(_ainda_pendente("O 500 continua.\nVeredito: FALHOU"), "FALHOU limpou a pendência")
+
+
+JSON_QUE_REPROVA = {
+    "malformado": '```json\n{"veredito": "FALHOU", "falhas": [],}\n```',
+    "FALHOU.": '```json\n{"veredito": "FALHOU.", "recomendacao_para_dev": "x"}\n```',
+    "REPROVADO": '{"veredito": "REPROVADO", "falhas": [{"descricao": "500"}]}',
+}
+for _nome, _json in JSON_QUE_REPROVA.items():
+    caso(f"(au) D17a prosa PASSOU não vence JSON que tentou reprovar ({_nome})")(
+        lambda j=_json: ok(_ainda_pendente("Veredito: PASSOU\n" + j), f"aprovou com {j!r}"))
+
+
+def _estruturado(ts, veredito):
+    return {"type": "assistant", "timestamp": ts, "message": {"role": "assistant", "content": [
+        {"type": "tool_use", "id": "toolu_so", "name": "StructuredOutput",
+         "input": VEREDITO | {"veredito": veredito}}]}}
+
+
+@caso("(av) D17a StructuredOutput PASSOU de rodada antiga não vence a prosa FALHOU da atual")
+def _av():
+    roda(sub_stop(cerca(ENTREGA_UI), agent_id="d1"))
+    inicio = _iso_z()
+    roda(sub_stop(cerca(ENTREGA_UI | {"resumo": "correção"}), agent_id="d1"))
+    reteste = _iso_z()
+    rodadas = transcript_real([
+        _usuario("Valide src/components/Card.tsx", inicio), _estruturado(inicio, "PASSOU"),
+        _resultado_de_ferramenta(inicio), _assistente(inicio, "Pronto."),
+        _usuario(COORDENADOR + "revalide", reteste, **ORIGEM_COORDENADOR)])
+    d = sub_stop("O 500 continua.\nVeredito: FALHOU", tipo="forge:tester", agent_id="t1")
+    d["agent_transcript_path"] = rodadas
+    roda(d)
+    ultimo = _fixture_estado("pendente").get("ultimo_veredito") or {}
+    ok(pendente() and ultimo.get("veredito") == "FALHOU", f"SO antigo venceu: {ultimo!r}")
+
+
+@caso("(av2) D17a StructuredOutput DA rodada atual vence a prosa")
+def _av2():
+    roda(sub_stop(cerca(ENTREGA_UI), agent_id="d1"))
+    agora = _iso_z()
+    d = sub_stop("Veredito: PASSOU", tipo="forge:tester", agent_id="t1")
+    d["agent_transcript_path"] = transcript_real([
+        _usuario("Valide src/components/Card.tsx", agora), _estruturado(agora, "FALHOU")])
+    roda(d)
+    ok(pendente(), "a prosa PASSOU venceu o StructuredOutput FALHOU da rodada")
+
+
+@caso("(aw) D17a reteste com trabalho e o MESMO texto depois de entrega nova aprova; repetido não")
+def _aw():
+    roda(sub_stop(cerca(ENTREGA_UI), agent_id="d1"))
+    briefing = _iso_z()
+    registros = [_usuario("Valide src/components/Card.tsx", briefing),
+                 _assistente(briefing, ferramenta="Bash"), _resultado_de_ferramenta(briefing)]
+    d = sub_stop("Veredito: PASSOU", tipo="forge:tester", agent_id="t1")
+    d["agent_transcript_path"] = transcript_real(registros)
+    roda(d)
+    ok(not pendente(), "1º PASSOU não aprovou")
+    roda(sub_stop(cerca(ENTREGA_UI | {"resumo": "v2"}), agent_id="d1"))
+    roda(d)
+    ok(pendente(), "SubagentStop repetido da mesma rodada aprovou a entrega nova")
+    reteste = _iso_z()
+    d["agent_transcript_path"] = transcript_real(registros + [
+        _assistente(briefing, "Veredito: PASSOU"),
+        _usuario(COORDENADOR + "revalide", reteste, **ORIGEM_COORDENADOR),
+        _assistente(reteste, ferramenta="Bash"), _resultado_de_ferramenta(reteste)])
+    roda(d)
+    ok(not pendente(), f"reteste legítimo com o mesmo texto foi descartado: {entregas()!r}")
+
+
+# Casamento ESTRITO para quem libera (F1-20): só "tester" e "forge:tester" exatos aprovam.
+TIPOS_QUE_APROVAM = ["tester", "forge:tester"]
+TIPOS_QUE_NAO_APROVAM = [":tester", "outro:tester", "general-purpose", "forge:dev",
+                         "forge:scout", "forge:", "forge-dev", "Forge:Tester", "forge-tester",
+                         "FORGE-TESTER", "plugin:forge:tester", " forge:tester ", "TESTER"]
+for _tipo in TIPOS_QUE_APROVAM:
+    caso(f"(ax) D17a papel {_tipo!r} aprova")(
+        lambda t=_tipo: ok(not _ainda_pendente("Veredito: PASSOU", tipo=t), f"{t!r} não aprovou"))
+for _tipo in TIPOS_QUE_NAO_APROVAM:
+    caso(f"(ax) D17a papel {_tipo!r} NÃO aprova")(
+        lambda t=_tipo: ok(_ainda_pendente("Veredito: PASSOU", tipo=t), f"{t!r} aprovou"))
+
+
+PASSOU_JSON = '{"veredito": "PASSOU", "falhas": []}'
+SEGUNDO_VEREDITO_QUE_REPROVA = {
+    "2º objeto FALHOU": PASSOU_JSON + '\n{"veredito": "FALHOU", "falhas": [{"descricao": "500"}]}',
+    "2º trecho malformado": PASSOU_JSON + '\n{"veredito": "FALHOU", "falhas": [],}',
+    "2º em cerca": PASSOU_JSON + '\n```json\n{"veredito": "FALHOU"\n```',
+    "FALHOU antes do PASSOU": '{"veredito": "FALHOU"}\n' + PASSOU_JSON,
+    "aninhado no PASSOU": '{"veredito": "PASSOU", "sub": {"veredito": "FALHOU"}}',
+}
+for _nome, _texto in SEGUNDO_VEREDITO_QUE_REPROVA.items():
+    caso(f"(ay) D19 PASSOU com outro trecho 'veredito' que reprova não aprova ({_nome})")(
+        lambda t=_texto: ok(_ainda_pendente(t), f"aprovou com {t!r}"))
+
+
+@caso("(ay2) D19 o mesmo PASSOU repetido (cerca + eco) aprova")
+def _ay2():
+    texto = "```json\n" + PASSOU_JSON + "\n```\nResumo: " + PASSOU_JSON
+    ok(not _ainda_pendente(texto), f"PASSOU repetido não aprovou: {entregas()!r}")
+
+
+# --- D24c (03/12): F-8 cobertura do PASSOU -----------------------------------------------
+
+@caso("(az) F-8A dois devs em paralelo, arquivos disjuntos: PASSOU sem citação não limpa nenhum")
+def _az():
+    roda(sub_stop(cerca(ENTREGA_UI), agent_id="d1"))
+    roda(sub_stop(cerca(ENTREGA_UI | {"arquivos_alterados": ["src/mcp/tools/billing.ts"],
+                                      "resumo": "tool billing"}), agent_id="d2"))
+    time.sleep(0.05)
+    roda(tester_stop("PASSOU", "t1", transcript_rodadas([("Valide a rota GET /users", _agora_iso())])))
+    ok([e["agent_id"] for e in entregas()] == ["d1", "d2"],
+       f"PASSOU sem citação com 2 pendentes limpou algo: {entregas()!r}")
+    saida = bloqueio(roda(stop())[1])
+    ok(saida and MSG_AMBIGUO in saida, f"Stop não explicou o PASSOU ambíguo: {saida!r}")
+
+
+@caso("(ba) F-8A retry D1->D2 sem hora da rodada (RT13): PASSOU cobre as duas; com a disjunta, ambíguo")
+def _ba():
+    roda(sub_stop(cerca(ENTREGA_UI), agent_id="d1"))
+    roda(sub_stop(cerca(ENTREGA_UI | {"arquivos_alterados": ["./src/components/Card.tsx",
+                                                            "src/components/Extra.tsx"]}),
+                  agent_id="d2"))
+    roda(tester_stop("PASSOU", "t0", transcript_rodadas([("Valide a tarefa T3", "")])))
+    ok(not pendente(), f"retry da mesma tarefa sem citação devia limpar as duas: {entregas()!r}")
+    roda(sub_stop(cerca(ENTREGA_UI), agent_id="d4"))
+    roda(sub_stop(cerca(ENTREGA_UI | {"arquivos_alterados": ["src/pages/Outra.tsx"]}),
+                  agent_id="d3"))
+    roda(tester_stop("PASSOU", "t1", transcript_rodadas([("Valide a tarefa T3", "")])))
+    ok([e["agent_id"] for e in entregas()] == ["d4", "d3"], f"retry sem hora: {entregas()!r}")
+    roda(tester_stop("PASSOU", "t2", transcript_rodadas([("Valide src/pages/Outra.tsx", "")])))
+    ok([e["agent_id"] for e in entregas()] == ["d4"], f"citação do caminho: {entregas()!r}")
+
+
+@caso("(bb) F-8A âncora sem arquivos cobre só ela")
+def _bb():
+    roda(sub_stop(cerca(ENTREGA_UI), agent_id="d1"))
+    roda(sub_stop(cerca(ENTREGA_UI | {"arquivos_alterados": [], "comandos_para_subir": [],
+                                      "status": "OK", "resumo": "sem arquivos"}), agent_id="d2"))
+    if len(entregas()) < 2:
+        return  # entrega sem arquivo não gera pendência: nada a comparar
+    time.sleep(0.05)
+    roda(tester_stop("PASSOU", "t1", transcript_rodadas([("Valide", _agora_iso())])))
+    ok([e["agent_id"] for e in entregas()] == ["d1"], f"âncora vazia cobriu demais: {entregas()!r}")
+
+
+def _rodada2(pergunta_ts, *, ferramenta=None, saida_estruturada=False):
+    """Rodada 1 com trabalho e PASSOU; rodada 2 por SendMessage com o tester parado."""
+    t1 = _iso_z(-30)
+    registros = [_usuario("Valide src/components/Card.tsx", t1), _assistente(t1, ferramenta="Bash"),
+                 _resultado_de_ferramenta(t1), _assistente(t1, cerca(VEREDITO | {"veredito": "PASSOU"})),
+                 _usuario(COORDENADOR + "Qual porta você usou?", pergunta_ts, **ORIGEM_COORDENADOR)]
+    if ferramenta:
+        registros += [_assistente(pergunta_ts, ferramenta=ferramenta),
+                      _resultado_de_ferramenta(pergunta_ts)]
+    if saida_estruturada:
+        registros.append({"type": "assistant", "timestamp": pergunta_ts, "message": {
+            "role": "assistant", "content": [{"type": "tool_use", "id": "toolu_02",
+                                              "name": "StructuredOutput",
+                                              "input": VEREDITO | {"veredito": "PASSOU"}}]}})
+    registros.append(_assistente(pergunta_ts, cerca(VEREDITO | {"veredito": "PASSOU"})))
+    return transcript_real(registros)
+
+
+@caso("(bc) F-8B rodada 2 sem tool_use: PASSOU repetido não valida a entrega nova")
+def _bc():
+    roda(sub_stop(cerca(ENTREGA_UI), agent_id="d1"))
+    time.sleep(0.05)
+    roda(tester_stop("PASSOU", "t1", transcript_rodadas([("Valide src/components/Card.tsx",
+                                                          _agora_iso())])))
+    ok(not pendente(), "rodada 1 sem tool_use (briefing normal) devia valer")
+    roda(sub_stop(cerca(ENTREGA_UI | {"resumo": "v2"}), agent_id="d2"))
+    time.sleep(0.05)
+    pergunta = _iso_z()
+    roda(tester_stop("PASSOU", "t1", _rodada2(pergunta)))
+    ok([e["agent_id"] for e in entregas()] == ["d2"], f"PASSOU sem trabalho valeu: {entregas()!r}")
+    roda(tester_stop("PASSOU", "t1", _rodada2(pergunta, saida_estruturada=True)))
+    ok([e["agent_id"] for e in entregas()] == ["d2"], f"StructuredOutput contou como trabalho")
+    roda(tester_stop("FALHOU", "t1", _rodada2(pergunta), recomendacao_para_dev="x"))
+    ok(bloqueio(roda(stop())[1]), "FALHOU sem trabalho na rodada 2 devia reprovar")
+
+
+@caso("(bd) F-8B rodada 2 com tool_use: PASSOU vale")
+def _bd():
+    roda(sub_stop(cerca(ENTREGA_UI), agent_id="d1"))
+    time.sleep(0.05)
+    roda(tester_stop("PASSOU", "t1", _rodada2(_iso_z(), ferramenta="Bash")))
+    ok(not pendente(), f"PASSOU com trabalho na rodada 2 não valeu: {entregas()!r}")
+
+
+# --- fechamento F-TST-1/2/3 (R5) --------------------------------------------------------
+
+MSG_AMBIGUO = ("PASSOU ambíguo: cite no briefing do tester o caminho ou a tarefa que ele "
+               "validou")
+ENTREGA_USERS = ENTREGA_UI | {"arquivos_alterados": ["src/api/users.ts"], "resumo": "rota users",
+                              "comandos_para_subir": ["pnpm dev"]}
+ENTREGA_BILLING = ENTREGA_UI | {"arquivos_alterados": ["src/mcp/tools/billing.ts"],
+                                "resumo": "tool billing", "comandos_para_subir": []}
+
+
+def _dois_devs():
+    roda(sub_stop(cerca(ENTREGA_USERS), agent_id="d1"))
+    time.sleep(0.02)
+    roda(sub_stop(cerca(ENTREGA_BILLING), agent_id="d2"))
+    time.sleep(0.05)
+
+
+def _passou_com(briefing, agent_id="t1"):
+    roda(tester_stop("PASSOU", agent_id, transcript_rodadas([(briefing, _agora_iso())])))
+    return [e["agent_id"] for e in entregas()]
+
+
+@caso("(be) F-TST-1 Y01/Y02: sem caminho, a palavra da tarefa (resumo/arquivo) aponta a entrega")
+def _be():
+    _dois_devs()
+    ok(_passou_com("Modo: contrato. Valide a rota GET /users (lista paginada).") == ["d2"],
+       f"Y01: {entregas()!r}")
+    _em_estado_novo(lambda: (_dois_devs(), ok(
+        _passou_com("Modo: contrato. Valide a tool de billing (cobranca).") == ["d1"],
+        f"Y02: {entregas()!r}")))
+
+
+@caso("(bf) F-TST-1 PASSOU ambíguo (2 pendentes, sem citação) não limpa; Stop explica; cita e limpa")
+def _bf():
+    _dois_devs()
+    ok(_passou_com("Valide a entrega.") == ["d1", "d2"], f"limpou sem citação: {entregas()!r}")
+    saida = bloqueio(roda(stop())[1])
+    ok(saida and MSG_AMBIGUO in saida, f"Stop sem a mensagem de PASSOU ambíguo: {saida!r}")
+    ok(_passou_com("Valide src/mcp/tools/billing.ts", "t2") == ["d1"],
+       f"citar o caminho limpa só aquela: {entregas()!r}")
+    ok(_passou_com("Valide src/api/users.ts", "t3") == [], "citar a outra não a limpou")
+
+
+@caso("(bg) F-TST-1 controle: uma só entrega pendente com PASSOU sem citação continua limpando")
+def _bg():
+    roda(sub_stop(cerca(ENTREGA_USERS), agent_id="d1"))
+    ok(_passou_com("Valide a entrega.") == [], f"única entrega não limpou: {entregas()!r}")
+    ok(roda(stop())[1].strip() == "", "Stop cobrou depois do PASSOU")
+
+
+@caso("(bh) F-TST-1 rodada desconhecida (sem transcript) segue tolerante, mas ambíguo continua ambíguo")
+def _bh():
+    roda(sub_stop(cerca(ENTREGA_USERS), agent_id="d1"))
+    d = tester_stop("PASSOU", "t1", "")
+    d.pop("agent_transcript_path")
+    roda(d)
+    ok(not pendente(), f"sem transcript, única entrega devia limpar: {entregas()!r}")
+    _em_estado_novo(lambda: (_dois_devs(), roda(d), ok(
+        [e["agent_id"] for e in entregas()] == ["d1", "d2"],
+        f"ambíguo sem transcript limpou algo: {entregas()!r}")))
+
+
+@caso("(bi) F-TST-2 X02: 1ª rodada com PASSOU sem nenhum tool_use não aprova")
+def _bi():
+    roda(sub_stop(cerca(ENTREGA_USERS), agent_id="d1"))
+    time.sleep(0.05)
+    roda(tester_stop("PASSOU", "t1", transcript_rodadas(
+        [("Valide src/api/users.ts", _agora_iso())], trabalhou=False)))
+    ok(pendente(), "PASSOU sem trabalho na 1ª rodada aprovou")
+    roda(tester_stop("PASSOU", "t2", transcript_rodadas(
+        [("Valide src/api/users.ts", _agora_iso())], trabalhou=True)))
+    ok(not pendente(), "controle: PASSOU com tool_use devia aprovar")
+
+
+@caso("(bj) F-TST-2 só o StructuredOutput na 1ª rodada não é trabalho; transcript ilegível tolera")
+def _bj():
+    roda(sub_stop(cerca(ENTREGA_USERS), agent_id="d1"))
+    time.sleep(0.05)
+    t0 = _iso_z()
+    registros = [_usuario("Valide src/api/users.ts", t0), {
+        "type": "assistant", "timestamp": t0, "message": {"role": "assistant", "content": [
+            {"type": "tool_use", "id": "toolu_02", "name": "StructuredOutput",
+             "input": VEREDITO | {"veredito": "PASSOU"}}]}}]
+    roda(tester_stop("PASSOU", "t1", transcript_real(registros)))
+    ok(pendente(), "StructuredOutput contou como trabalho na 1ª rodada")
+    ilegivel = os.path.join(ESTADO[0], "ilegivel.jsonl")
+    with open(ilegivel, "wb") as fh:
+        fh.write(b"\xff\xfe nao e jsonl \x00")
+    d = tester_stop("PASSOU", "t2", "")
+    d["agent_transcript_path"] = ilegivel
+    roda(d)
+    ok(not pendente(), "transcript ilegível (rodada desconhecida) devia tolerar")
+
+
+def _escreve_pendente(conteudo):
+    with open(os.path.join(ESTADO[0], "pendente"), "w", encoding="utf-8") as fh:
+        fh.write(conteudo)
+
+
+@caso("(bk) F-TST-3 X20/X21: pendente corrompido ou vazio bloqueia o Stop e diz como destravar")
+def _bk():
+    for lixo in ("{{{ nao e json", "", "[]", '{"entregas": "x"}', '{"entregas": [1]}', "{}"):
+        roda(sub_stop(cerca(ENTREGA_USERS), agent_id="d1"))
+        _escreve_pendente(lixo)
+        saida = bloqueio(roda(stop())[1])
+        caminho = os.path.join(ESTADO[0], "pendente")
+        ok(saida and "estado de validação corrompido" in saida, f"{lixo!r} liberou: {saida!r}")
+        ok(caminho in saida, f"não disse o caminho para apagar: {saida!r}")
+        ok(roda(stop(stop_hook_active=True))[1].strip() == "", "com stop_hook_active nunca em laço")
+        os.unlink(caminho)
+        ok(roda(stop())[1].strip() == "", f"depois de apagar o arquivo o Stop devia liberar ({lixo!r})")
+
+
+@caso("(bl) F-TST-3 corrompido não é curado em silêncio por um SubagentStop; escrita atômica sem sobras")
+def _bl():
+    roda(sub_stop(cerca(ENTREGA_USERS), agent_id="d1"))
+    _escreve_pendente("{{{ truncado")
+    roda(sub_stop(cerca(ENTREGA_BILLING), agent_id="d2"))
+    roda(tester_stop("PASSOU", "t1", transcript_rodadas([("Valide src/api/users.ts", _agora_iso())])))
+    ok(bloqueio(roda(stop())[1]), "um SubagentStop curou o estado corrompido")
+    os.unlink(os.path.join(ESTADO[0], "pendente"))
+    roda(sub_stop(cerca(ENTREGA_USERS), agent_id="d3"))
+    roda(tester_lancado())
+    sobras = [n for n in os.listdir(ESTADO[0]) if n.endswith(".tmp")]
+    ok(not sobras, f"temporário de escrita atômica ficou na pasta: {sobras!r}")
+    with open(os.path.join(ESTADO[0], "pendente"), encoding="utf-8") as fh:
+        ok(json.load(fh)["entregas"][0]["agent_id"] == "d3", "estado regravado ilegível")
+
+
+def _devs(*listas):
+    for i, arquivos in enumerate(listas, 1):
+        roda(sub_stop(cerca(ENTREGA_USERS | {"arquivos_alterados": arquivos,
+                                             "resumo": f"{i}a tentativa"}), agent_id=f"d{i}"))
+        time.sleep(0.02)
+    time.sleep(0.05)
+
+
+@caso("(ca) R6 RT13: D1 users.ts + D2 users.ts/extra.ts; PASSOU sem caminho cobre as duas")
+def _ca():
+    _devs(["src/api/users.ts"], ["src/api/users.ts", "src/api/extra.ts"])
+    ok(_passou_com("Valide a tarefa T3.") == [], f"RT13 não limpou as duas: {entregas()!r}")
+    ok(roda(stop())[1].strip() == "", "Stop cobrou depois do PASSOU")
+
+
+@caso("(cb) R6 mesmo arquivo nas duas entregas: PASSOU sem caminho cobre as duas")
+def _cb():
+    _devs(["src/api/users.ts"], ["src/api/users.ts"])
+    ok(_passou_com("Valide a tarefa T3.") == [], f"mesmo arquivo: {entregas()!r}")
+
+
+@caso("(cc) R6 sobreposição parcial (A,B x B,C): uma tarefa só")
+def _cc():
+    _devs(["src/api/a.ts", "src/api/b.ts"], ["src/api/b.ts", "src/api/c.ts"])
+    ok(_passou_com("Valide a tarefa T3.") == [], f"sobreposição parcial: {entregas()!r}")
+
+
+@caso("(cd) R6 cadeia A-B-C: d1 e d3 não dividem arquivo, d2 os liga; PASSOU cobre as três")
+def _cd():
+    _devs(["src/api/a.ts"], ["src/api/a.ts", "src/api/b.ts"], ["src/api/b.ts"])
+    ok(_passou_com("Valide a tarefa T3.") == [], f"cadeia: {entregas()!r}")
+
+
+@caso("(ce) R6 dois grupos disjuntos: PASSOU sem citação segue ambíguo e não limpa nada")
+def _ce():
+    _devs(["src/api/users.ts"], ["src/api/users.ts", "src/api/extra.ts"], ["src/mcp/tools/billing.ts"])
+    ok(_passou_com("Valide a tarefa T3.") == ["d1", "d2", "d3"],
+       f"ambíguo limpou algo: {entregas()!r}")
+    saida = bloqueio(roda(stop())[1])
+    ok(saida and MSG_AMBIGUO in saida, f"Stop sem a mensagem de ambíguo: {saida!r}")
+
+
+@caso("(cf) R6 citação limpa o grupo inteiro do arquivo citado e mantém o outro")
+def _cf():
+    _devs(["src/api/users.ts"], ["src/api/users.ts", "src/api/extra.ts"], ["src/mcp/tools/billing.ts"])
+    ok(_passou_com("Valide src/api/extra.ts") == ["d3"], f"citação do grupo: {entregas()!r}")
+
+
+# --- Rodada 7: cinco furos do catálogo V-F5b ---------------------------------------------
+
+def _stop_bloqueia() -> bool:
+    return bool(bloqueio(roda(stop())[1]))
+
+
+def _dev_e_stop(retorno_texto, agent_id="d1"):
+    roda(sub_stop(retorno_texto, agent_id=agent_id))
+    return _stop_bloqueia()
+
+
+@caso("(cg) R7 DV04: dois blocos JSON, exemplo vazio antes do real: vale o último com status")
+def _cg():
+    vazio = cerca({"arquivos_alterados": []})
+    real = cerca(ENTREGA_USERS)
+    ok(_dev_e_stop(vazio + "\n" + real), "o exemplo vazio engoliu a entrega real")
+    # controle: um bloco só continua valendo; real antes do exemplo sem status também
+    ESTADO[0] = tempfile.mkdtemp(prefix="forge-require-tester-")
+    ok(_dev_e_stop(real), "JSON único válido deixou de pedir tester")
+    ESTADO[0] = tempfile.mkdtemp(prefix="forge-require-tester-")
+    ok(_dev_e_stop(real + "\n" + vazio), "exemplo vazio DEPOIS do real apagou a entrega")
+
+
+@caso("(ch) R7 DV06: arquivos_alterados como string vira lista de um item")
+def _ch():
+    ok(_dev_e_stop(cerca(ENTREGA_USERS | {"arquivos_alterados": "src/api/users.ts"})),
+       "string com caminho de código sumiu")
+    ok("src/api/users.ts" in str(entregas()), f"item da string não registrado: {entregas()!r}")
+    ESTADO[0] = tempfile.mkdtemp(prefix="forge-require-tester-")
+    ok(not _dev_e_stop(cerca(ENTREGA_USERS | {"arquivos_alterados": "README.md",
+                                             "comandos_para_subir": []})),
+       "string com doc passou a exigir tester")
+    ESTADO[0] = tempfile.mkdtemp(prefix="forge-require-tester-")
+    ok(_dev_e_stop(cerca(ENTREGA_USERS)), "controle: lista normal deixou de exigir tester")
+
+
+@caso("(ci) R7 DV06: tipo inválido em arquivos_alterados registra a entrega como pendente")
+def _ci():
+    for invalido in (42, {"a": 1}, True):
+        ESTADO[0] = tempfile.mkdtemp(prefix="forge-require-tester-")
+        ok(_dev_e_stop(cerca(ENTREGA_USERS | {"arquivos_alterados": invalido})),
+           f"{invalido!r} fez a entrega sumir")
+    ESTADO[0] = tempfile.mkdtemp(prefix="forge-require-tester-")
+    ok(not _dev_e_stop(cerca(ENTREGA_USERS | {"arquivos_alterados": []})),
+       "lista vazia (válida) passou a exigir tester")
+
+
+@caso("(cj) R7 DV09: package.json com comandos_para_subir exige tester; sem comando, só .forge e doc não")
+def _cj():
+    base = ENTREGA_USERS | {"comandos_para_subir": ["pnpm dev"]}
+    ok(_dev_e_stop(cerca(base | {"arquivos_alterados": ["package.json"]})),
+       "package.json com comando de subida passou sem tester")
+    for arquivos, comandos in ((["package.json"], []), (["yarn.lock"], ["pnpm dev"]),
+                               (["README.md", "docs/x.md"], ["pnpm dev"])):
+        ESTADO[0] = tempfile.mkdtemp(prefix="forge-require-tester-")
+        ok(not _dev_e_stop(cerca(base | {"arquivos_alterados": arquivos,
+                                         "comandos_para_subir": comandos})),
+           f"{arquivos} + {comandos} passou a exigir tester")
+    ESTADO[0] = tempfile.mkdtemp(prefix="forge-require-tester-")
+    ok(not _dev_e_stop(cerca(base | {"arquivos_alterados": [".forge/progress.md"]})),
+       "entrega só de .forge/*.md passou a exigir tester")
+
+
+@caso("(ck) R7 K12/K14: pendente diretório ou symlink quebrado bloqueia como estado corrompido")
+def _ck():
+    caminho = os.path.join(ESTADO[0], "pendente")
+    os.mkdir(caminho)
+    saida = bloqueio(roda(stop())[1])
+    ok(saida and "estado de validação corrompido" in saida, f"diretório liberou: {saida!r}")
+    ok("rm -r" in saida, f"não indicou rm -r para diretório: {saida!r}")
+    os.rmdir(caminho)
+    ok(not _stop_bloqueia(), "sem o estado o Stop devia liberar")
+    os.symlink("/nonexistent/forge-r7", caminho)
+    saida = bloqueio(roda(stop())[1])
+    ok(saida and "estado de validação corrompido" in saida, f"symlink quebrado liberou: {saida!r}")
+    ok(roda(stop(stop_hook_active=True))[1].strip() == "", "com stop_hook_active nunca em laço")
+    os.unlink(caminho)
+    ok(not _stop_bloqueia(), "depois de apagar o symlink o Stop devia liberar")
+
+
+def aviso(out):
+    """`systemMessage` ao usuário, só quando não há `decision`."""
+    d = json.loads(out) if out.strip() else {}
+    return None if "decision" in d else d.get("systemMessage")
+
+
+@caso("(cl) turno encerra com entrega já cobrada: avisa o usuário uma vez, sem bloquear")
+def _cl():
+    roda(sub_stop(cerca(ENTREGA_UI)))
+    ok(bloqueio(roda(stop())[1]), "o primeiro Stop devia bloquear")
+    em_voo = [{"id": "t", "type": "subagent", "status": "running", "agent_type": "forge:tester"}]
+    ok(roda(stop(stop_hook_active=True, background_tasks=em_voo))[1].strip() == "",
+       "avisou com tester em voo")
+    rc, out, _ = roda(stop(stop_hook_active=True))
+    texto = aviso(out)
+    ok(rc == 0 and texto and texto.startswith("Entrega sem validação do tester: "), f"{out!r}")
+    ok("Card.tsx" in texto, f"aviso sem a entrega: {texto!r}")
+    ok(roda(stop(stop_hook_active=True))[1].strip() == "", "avisou duas vezes")
+    ok(roda(stop())[1].strip() == "", "avisou de novo no turno seguinte")
+    ok(pendente(), "o aviso não pode limpar a pendência")
+
+
+@caso("(cm) aviso sai no turno seguinte; reprovação zera; PASSOU limpa; tester marcado cala")
+def _cm():
+    roda(sub_stop(cerca(ENTREGA_UI)))
+    roda(stop())
+    ok(aviso(roda(stop())[1]), "Stop seguinte sem stop_hook_active devia avisar")
+    roda(sub_stop(cerca(VEREDITO | {"veredito": "FALHOU"}), tipo="forge:tester", agent_id="t1"))
+    ok(bloqueio(roda(stop())[1]), "reprovação devia reabrir a cobrança")
+    roda(tester_lancado())
+    ok(roda(stop(stop_hook_active=True))[1].strip() == "", "avisou com tester em andamento")
+    roda(sub_stop(cerca(VEREDITO | {"veredito": "FALHOU", "recomendacao_para_dev": "x"}),
+                  tipo="forge:tester", agent_id="t2"))
+    roda(stop())
+    ok(aviso(roda(stop(stop_hook_active=True))[1]), "nova reprovação devia zerar o aviso")
+    roda(sub_stop(cerca(VEREDITO | {"veredito": "PASSOU"}), tipo="forge:tester", agent_id="t3"))
+    ok(roda(stop(stop_hook_active=True))[1].strip() == "", "avisou depois do PASSOU")
+
+
+@caso("(cn) exceção no SubagentStop não imprime bloqueio e sai 0; no Stop segue fechando")
+def _cn():
+    # surrogate solto no retorno estoura a assinatura (UnicodeEncodeError)
+    retorno = ('{"status": "OK", "arquivos_alterados": ["src/A.tsx"], '
+               '"comandos_para_subir": [], "resumo": "\\ud800"}')
+    rc, out, _ = roda(sub_stop(retorno))
+    ok(rc == 0 and out.strip() == "", f"SubagentStop imprimiu: rc={rc} {out!r}")
+    with open(os.path.join(ESTADO[0], "pendente"), "w", encoding="utf-8") as fh:
+        json.dump({"entregas": [{"arquivos": 5}]}, fh)
+    razao = bloqueio(roda(stop())[1])
+    ok(razao and "guarda falhou ao analisar" in razao, f"Stop não bloqueou: {razao!r}")
 
 
 def main():

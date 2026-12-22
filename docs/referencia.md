@@ -15,6 +15,15 @@ variáveis de ambiente, workflows, estrutura do repositório e testes.
 | `tester` | sonnet | Validar a entrega e emitir o veredito (`PASSOU`/`FALHOU`/`BLOQUEADO`) | Escrever código de produto (o `Write` dele serve só para spec de teste e evidência) |
 | `scout` | haiku | Ler, varrer, pesquisar lib/API na web e mapear estrutura em volume; só o resumo volta ao orquestrador | Escrever ou editar arquivo, instalar dependência, alterar estado |
 
+`dev` e `tester` usam o alias `sonnet` (Sonnet 5.6) e o `scout`, o alias `haiku` (Haiku 5.5). O
+`opus` (Opus 5.6) entra só em arquitetura ou Loop Travado, pelo parâmetro `model` da chamada
+`Agent`; pedir o modelo no texto do briefing não troca nada. Ressalvas:
+
+- alias da mesma família da sessão herda a versão dela (sessão em Sonnet 5 roda o `dev` em Sonnet 5);
+- em Bedrock, Google Cloud, Foundry e Claude Platform on AWS, `haiku` ainda é o Haiku 4.5.
+
+O Claude Code mínimo é o 2.1.354, exigido para Opus 5.6 e Sonnet 5.6.
+
 O `tester` trabalha em dois modos:
 
 - **`browser`**: valida a UI no Chrome real via `claude-in-chrome`. Sempre serial e com teto
@@ -32,7 +41,9 @@ veredito do `tester`. Quando o orquestrador tenta encerrar o turno (`Stop`) com 
 `tester`, o hook **bloqueia uma vez** o fim do turno. Não bloqueia enquanto houver `dev` ou
 `tester` do Forge ainda rodando (lido de `background_tasks` do payload) nem por 2 h depois que um
 `tester` foi lançado pela raiz (a marca some quando ele termina). Cada entrega é cobrada uma só
-vez, e `stop_hook_active` libera sempre, para nunca entrar em laço. O estado da sessão expira
+vez, e `stop_hook_active` libera sempre, para nunca entrar em laço. Se o turno terminar com uma
+entrega já cobrada e ainda sem `PASSOU`, o usuário recebe uma vez o aviso "Entrega sem validação do
+tester: ..." (`systemMessage`, sem bloquear). O estado da sessão expira
 depois de 24 h sem escrita, e guarda até 100 entregas pendentes por sessão (com vários `dev`
 em paralelo, uma memória menor deixava as mais antigas sumirem). Nos workflows, os agentes devolvem o retorno pela ferramenta
 `StructuredOutput`; o hook lê esse retorno do transcript do subagente quando a última mensagem
@@ -114,15 +125,23 @@ Definidos em `plugins/forge/hooks/hooks.json`. Os scripts `.sh` são chamados vi
 
 | Hook | Evento | O que faz |
 |---|---|---|
-| `deny-orchestrator-code-edits.sh` | PreToolUse `Write\|Edit\|NotebookEdit` | Bloqueia o orquestrador de escrever código de produto; subagentes escrevem livremente, em qualquer modo |
-| `subagent-turn-budget.sh` | PreToolUse e PostToolUse em `Bash`, `Read`, `Edit`, `Write`, `Glob`, `Grep`, `WebSearch`, `WebFetch` e `mcp__*` | Conta as chamadas de ferramenta de cada subagente (as `mcp__*` contam para `dev`, `tester` e `scout`), avisa e depois nega no teto do papel; nega ao `dev` subir servidor de aplicação (servidores web conhecidos, `pnpm`/`npm dev`, `start`, `preview`, `serve`, e scripts `app`/`server`/`index`/`main` em Python e Node), browser, screenshot ou `curl` local; delega Bash de leitura ao `rtk` quando ele existe. Ignora a raiz |
+| `deny-orchestrator-code-edits.sh` | PreToolUse `Write\|Edit\|MultiEdit\|NotebookEdit` | Bloqueia o orquestrador de escrever código de produto; subagentes escrevem livremente, em qualquer modo |
+| `subagent-turn-budget.sh` | PreToolUse, PostToolUse e PostToolUseFailure em toda ferramenta (`.*`) | Conta as chamadas de ferramenta de cada subagente, inclusive as que falham (as `mcp__*` contam só para `dev`, `tester` e `scout`), avisa e depois nega no teto do papel; delega Bash de leitura ao `rtk` quando ele existe. Ignora a raiz |
+| `guarda-dev-servidor.sh` | PreToolUse `Bash`, `Monitor`, `WebFetch` e `mcp__*`; PreSkillShellCommand | O `dev` não sobe a aplicação, não abre navegador nem E2E e não bate na app por HTTP; comando ilegível é negado |
+| `guarda-scout.sh` | PreToolUse `Bash`, `Monitor`, `Write`, `Edit`, `MultiEdit` e `NotebookEdit`; PreSkillShellCommand | O `scout` só lê: nega escrita no disco e escrita remota; comando ilegível é negado |
+| `guarda-tester.py` | PreToolUse `Workflow`, `Skill`, `Agent`, `Task` e `SendMessage` | O `tester` não delega: nega despachar ou mensagear agentes e carregar as skills de lote |
 | `volta-pasta-base.py` | PreToolUse `Bash` | Na sessão principal (sem `agent_id`), se a cwd do shell divergir de `CLAUDE_PROJECT_DIR`, reescreve o comando com `cd "<raiz>" &&` e avisa |
 | `rtk-root.sh` | PreToolUse `Bash` | Na sessão principal, encadeia o `rtk` (opcional); é o único escritor de `updatedInput` quando a cwd está na raiz. É o único que delega o Bash da raiz ao `rtk`: o `subagent-turn-budget.sh` só delega o dos subagentes |
-| `require-tester.py` | `SubagentStop`, `Stop` e PostToolUse `Agent` | `SubagentStop`: anota a entrega do `dev` (o modo vem do retorno estruturado) e aplica o veredito do `tester`, em qualquer profundidade. `Stop` da raiz: bloqueia uma vez o fim do turno com entrega sem `tester`. `PostToolUse(Agent)`: marca o `tester` lançado (`async_launched`) e cobre CLIs de término síncrono |
-| `delega-varredura.py` | PostToolUse | Conta leituras consecutivas do orquestrador (inclusive chamadas MCP) e, a partir de 8 (`FORGE_LEITURA_LIMIAR`), lembra de delegar ao `scout`. Se o último pedido do usuário citava agentes, scouts ou paralelismo, o limiar cai para 3 |
-| `largura-despacho.py` | PostToolUse `Agent` e `UserPromptSubmit` | Só cutuca, nunca bloqueia. `PostToolUse(Agent)`: na raiz, se a última mensagem do orquestrador despachou **um** agente só (`forge:*`, `general-purpose` ou `Explore`), lembra de conferir se há outras frentes prontas para sair juntas (uma vez por mensagem). `UserPromptSubmit`: se o pedido do usuário cita agentes, scouts, subagentes ou paralelismo, grava uma flag da sessão e orienta a planejar a largura e despachar 3 ou mais scouts antes de ler; sem o pedido, apaga a flag |
-| `deny-orchestrator-bash-writes.py` | PreToolUse `Bash` | Barra a escrita de código pela sessão principal via Bash, com as mesmas regras de caminho do `Write\|Edit\|NotebookEdit` |
-| `git-identidade-local.py` | PreToolUse `Bash` | Nega `git commit` em repo sem `user.email` local |
+| `require-tester.py` | `SubagentStop`, `Stop` e PostToolUse `Agent\|SendMessage` | `SubagentStop`: anota a entrega do `dev` (o modo vem do retorno estruturado) e aplica o veredito do `tester`, em qualquer profundidade. `Stop` da raiz: bloqueia uma vez o fim do turno com entrega sem `tester`. Depois dessa cobrança, avisa o usuário uma vez se a entrega seguir sem validação. `PostToolUse`: marca o `tester` lançado ou retestado e cobre CLIs de término síncrono. Falha interna no `SubagentStop` só vai para o stderr |
+| `delega-varredura.py` | PostToolUse (leituras, escritas, `Agent`, `Workflow`, `mcp__*`) | Conta leituras consecutivas do orquestrador (inclusive chamadas MCP) e, a partir de 8 (`FORGE_LEITURA_LIMIAR`), lembra de delegar ao `scout`. Se o último pedido do usuário citava agentes, scouts ou paralelismo, o limiar cai para 3 |
+| `largura-despacho.py` | PostToolUse `Agent\|SendMessage` e `UserPromptSubmit` | Só cutuca, nunca bloqueia. `PostToolUse(Agent)`: na raiz, se a última mensagem do orquestrador despachou **um** agente só (`forge:*`, `general-purpose` ou `Explore`), lembra de conferir se há outras frentes prontas para sair juntas (uma vez por mensagem). `UserPromptSubmit`: se o pedido do usuário cita agentes, scouts, subagentes ou paralelismo, grava uma flag da sessão e orienta a planejar a largura e despachar 3 ou mais scouts antes de ler; sem o pedido, apaga a flag |
+| `deny-orchestrator-bash-writes.py` | PreToolUse `Bash` e `Monitor`; PreSkillShellCommand | Barra a escrita de código pela sessão principal via Bash, com as mesmas regras de caminho do `Write\|Edit\|NotebookEdit` |
+| `git-identidade-local.py` | PreToolUse `Bash` e `Monitor`; PreSkillShellCommand | Nega todo verbo do git que grava commit em repo sem `user.email` local |
+
+As guardas de segurança (`deny-orchestrator-code-edits`, `deny-orchestrator-bash-writes`,
+`guarda-dev-servidor`, `guarda-scout`, `guarda-tester` e `git-identidade-local`) falham fechadas
+por `onFailure: "block"`. `PreSkillShellCommand` é o comando que uma skill injeta; nele, as quatro
+guardas de shell não analisam PowerShell.
 
 ### Invariantes
 
@@ -256,8 +275,12 @@ Roda um lote de tarefas no ciclo `forge:dev` → `forge:tester` → correção.
   der `FALHOU`, vão junto para o `dev` na correção. O revisor não aprova nem reprova (o
   veredito é do `tester`), e um revisor sem retorno é ignorado sem quebrar a tarefa.
 - **Retorno:** uma lista com, por tarefa, `id`, `status_final` (`PASSOU`, `FALHOU`,
-  `BLOQUEADO`, `PARCIAL` ou `SEM_TESTE`), `tentativas`, `dev`, `tester`, `revisao` (quando
-  pedida) e `proximo_briefing`.
+  `BLOQUEADO`, `PARCIAL`, `SEM_TESTE` ou `FALTA_TESTE`), `tentativas`, `dev`, `tester`, `revisao`
+  (quando pedida) e `proximo_briefing`.
+- **`FALTA_TESTE`:** a tarefa veio com `teste: "nenhum"`, mas o `dev` entregou superfície testável.
+  O campo `motivo` diz o modo (`browser` ou `contrato`) e o arquivo ou comando que o exige; o
+  orquestrador despacha o `tester` antes de dar a tarefa por pronta. A classificação repete a do
+  `require-tester.py`, que também cobraria essa entrega.
 - **Cuidados:** as tarefas de um mesmo lote precisam ter arquivos disjuntos, e o workflow não
   pergunta nada ao usuário no meio.
 
@@ -307,6 +330,8 @@ máquina depois que você medir antes e depois.
 
 ```
 .claude-plugin/marketplace.json     # catálogo: forge e forge-frontend
+.github/workflows/ci.yml            # CI
+scripts/testar.sh                   # roda todos os testes
 plugins/forge/
   .claude-plugin/plugin.json
   agents/                           # dev.md, tester.md, scout.md
@@ -319,28 +344,20 @@ plugins/forge/
   bin/forge-tokens                  # mede consumo a partir dos transcritos
   templates/                        # prompt.template.md e .npmrc
 plugins/forge-frontend/             # 10 skills de frontend (opcional)
-docs/                               # tutorial, referência, apresentação para equipe, linha de base, assets do README
+docs/                               # tutorial, referência, equipe, linha de base, release, assets do README
 ```
 
 ## Desenvolvimento
 
-Testes dos hooks (biblioteca padrão, um script por hook, 145 casos no total):
+Todos os testes dos hooks e dos workflows, um processo por arquivo, sem rede e sem modelo:
 
 ```bash
-for t in plugins/forge/hooks/tests/test_*.py; do python3 "$t"; done
+scripts/testar.sh
 ```
 
-Os scripts são `test_delega_varredura.py` (14 casos), `test_deny_bash_writes.py` (15),
-`test_deny_orchestrator.py` (23), `test_identidade_local.py` (8), `test_largura_despacho.py`
-(15), `test_require_tester.py` (37,
-construídos a partir de payloads reais de `PostToolUse`, `SubagentStop` e `Stop` capturados na
-CLI), `test_subagent_turn_budget.py` (19) e `test_volta_pasta_base.py` (14).
-
-Os workflows têm 38 cenários, que rodam no `node` (sem rede e sem modelo):
-
-```bash
-node plugins/forge/workflows/tests/test_workflows.mjs
-```
+O CI (`.github/workflows/ci.yml`) roda esse script em todo pull request e push na `master`, confere
+os manifestos e o CHANGELOG, passa o gitleaks e valida o plugin. O roteiro de publicação está em
+[`release.md`](release.md).
 
 Validação estática dos manifestos, sem custo:
 

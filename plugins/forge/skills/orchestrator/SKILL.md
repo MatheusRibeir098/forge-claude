@@ -32,6 +32,20 @@ Com o lote montado, **chame o Workflow `forge:executar-lote`** (e `forge:investi
 investigação) em vez de conduzir cada `Agent` você mesmo. O passo a passo está no `/forge`
 ("Loop de execução"). Por quê:
 
+**Argumento correto do `forge:executar-lote`** (vem do schema do script em
+`workflows/executar-lote.js`; qualquer outro nome de campo, como `dev`, `tester`, `modo`,
+`titulo` ou `arquivos`, falha com "tarefas inválidas"). Mínimo válido:
+
+```json
+{ "tarefas": [{ "id": "T3", "briefing_dev": "...", "teste": "contrato",
+                "briefing_tester": "..." }] }
+```
+
+`teste`: `browser` | `contrato` | `nenhum`; `briefing_tester` é obrigatório quando `teste` ≠
+`nenhum`. Opcionais: `revisao`, `briefing_revisor` (por tarefa), `max_tentativas`,
+`max_paralelo`, `max_total` (do lote). Em qualquer dos caminhos (Workflow ou fallback manual),
+**registre o resultado em `.forge/progress.md`** tarefa a tarefa antes de commitar.
+
 - **Tester garantido pelo código.** O script sempre roda `forge:tester` depois do `forge:dev`
   nas tarefas com superfície testável; não depende de você (ou de um hook) lembrar.
 - **Retorno validado por schema.** `dev` e `tester` devolvem JSON conferido pelo script, não
@@ -47,6 +61,9 @@ Limites que você precisa respeitar:
 - **PARCIAL só de validação.** `dev` com `status: PARCIAL`, `build_ok: true` e
   `so_falta_validacao: true` (falta só ver a UI ou bater na app) segue para o `tester` quando a
   tarefa tem teste; qualquer outro `PARCIAL` volta a você com `proximo_briefing`.
+- **`FALTA_TESTE`.** `status_final` de tarefa que veio com `teste: nenhum`, mas em que o `dev`
+  tocou superfície testável. Não dê por feita: despache o `forge:tester` no modo sugerido em
+  `motivo`.
 - **Arquivos disjuntos no lote.** Os `dev` rodam em paralelo na mesma árvore de trabalho (sem
   worktree por `dev`); tarefas que se tocam vão em lotes diferentes (ver "Como particionar sem
   colisão"). Largura e revisão: ver "`executar-lote`: largura e revisão".
@@ -181,6 +198,8 @@ atômicas — não com menos agentes. Mantenha o Invariante 5.
 | Verificação independente ⟂ implementação | Qualquer coisa que rode `pnpm install` / mexa em `package.json` ao mesmo tempo |
 
 ### Como particionar sem colisão
+
+**Dependência = lote separado.** Tarefa que depende de outra do mesmo plano (`depende de:` no `tasks.md`) vai num lote SEPARADO, só depois que a dependência voltar com PASSOU; nunca despache T0 e T1 juntas quando a T1 depende da T0.
 
 1. Liste os arquivos que cada tarefa do lote vai escrever.
 2. Cruze as listas. **Interseção vazia → paralelo. Interseção não-vazia → serial**, ou
@@ -338,17 +357,33 @@ Um bom briefing é **auto-contido** — o subagente não tem o histórico da sua
 
 - **Aviso de concorrência** (quando o lote tem mais de um `dev`): *"você só edita `<arquivos>`,
   nada de `pnpm install` — outro agente trabalha em paralelo."*
-- **Como ler**: as permissions do setup liberam `cat`, `Glob` e `Grep` para a sessão não
-  travar em pedido de aprovação, mas **nos briefings continue preferindo `Read` e
-  `command grep`/`find`**: `dev` e `scout` não declaram `Grep` nem `Glob` no frontmatter, e essas
-  ferramentas podem faltar no runtime do subagente — não mande o subagente usá-las.
+- **Como ler**: nos briefings peça `Read` e `command grep`/`find`. O setup não libera mais
+  `Glob` nem `Grep` (não existem como ferramentas no Claude Code atual), e `dev` e `scout` não
+  as declaram no frontmatter. Não mande o subagente usá-las.
   Arquivo conhecido → `Read` (com `limit`/`offset` em arquivo grande); busca →
   `command grep -rn <padrão> <pasta> | head -40` e `find <pasta> -name '<glob>'` com filtro e
   limite; listagem → `command ls` (se `ls` estiver aliasado — `eza`, `lsd` —, a saída muda e pode travar). Nunca `cat`, e proíba
   reler o que já foi lido — `cat` despeja o arquivo inteiro no contexto, uma busca filtrada não (seção de custo abaixo).
-- **Modelo**: o `dev` roda em `sonnet` por padrão. Se — e só se — a tarefa for de
-  arquitetura, contrato compartilhado difícil ou destravamento de Loop Travado, diga no
-  briefing que é para rodar em opus (opus consome mais por invocação que sonnet).
+- **Modelo**: não se escolhe no texto do briefing. Ver "Modelo por papel", abaixo.
+
+### Modelo por papel
+
+| Papel ou situação | Modelo | Como |
+|---|---|---|
+| `dev`, `tester` | `sonnet` (Sonnet 5.6): equilíbrio entre velocidade e inteligência | frontmatter |
+| `scout` | `haiku` (Haiku 5.5): alto volume e baixa latência | frontmatter |
+| `dev` em arquitetura, contrato compartilhado difícil ou Loop Travado | `opus` (Opus 5.6): código agêntico e trabalho longo | chamada `Agent` com `model: "opus"` |
+| O que o Opus 5.6 em effort alto ainda não resolveu | `fable` (Fable 5.2) | chamada `Agent` com `model: "fable"` |
+
+- **Frase no briefing ("rode em opus") não troca o modelo.** Só o parâmetro `model` da chamada
+  `Agent` troca.
+- **O `forge:executar-lote` não tem argumento de modelo.** Para subir o `dev` para opus, faça a
+  chamada `Agent` direta (`forge:dev` com `model: "opus"`), fora do lote.
+- **Versão mínima:** Opus 5.6 e Sonnet 5.6 exigem Claude Code 2.1.354 ou mais novo.
+- **Herança de versão:** alias da mesma família da sessão usa a versão da sessão. Com a sessão
+  em Sonnet 5, o `dev` roda em Sonnet 5.
+- **Provedores de nuvem:** em Bedrock, Google Cloud, Foundry e Claude Platform on AWS, `haiku`
+  ainda aponta para o Haiku 4.5.
 
 No fallback manual, invoque o `dev` com o briefing — um por tarefa do lote, todos na mesma
 mensagem; o retorno chega por notificação. Ele devolve:
@@ -457,6 +492,8 @@ sobe por defeito do código **não** é `BLOQUEADO`: é `FALHOU` com `tipo: "bui
 
 ## Avaliar e fechar o ciclo
 
+**Git sempre com `git -C <caminho absoluto do projeto>`** (commit inicial e commit de cada tarefa), nunca `cd projeto && git ...`: o hook volta-pasta-base devolve o cwd à raiz da fábrica e o commit cai no repositório errado. O repositório do projeto nasce com `test -d <projeto>/.git || git -C <projeto> init`; **nunca** decida pelo `git rev-parse`, que dentro da fábrica acha o `.git` da fábrica (o init é pulado e o commit cai no repo do Forge). A identidade local (`user.*`) nunca se apaga: trocar é `git config user.email <novo>`.
+
 - **PASSOU** → marque a tarefa `[x]` em `.forge/tasks.md`, registre o ciclo em
   `.forge/progress.md` (retorno do dev + veredito + **descrição** das falhas, se
   houve; não as evidências) e vá para a próxima tarefa. Registre em 2–4 linhas —
@@ -537,7 +574,8 @@ invocação cresce mais que proporcionalmente ao número de turnos.
 
 Cada `dev` **começa** com contexto limpo, mas o custo não some no fan-out — migra para
 dentro dele e cresce sem poda. Para medir a distribuição por faixa de turnos no seu projeto,
-use `bin/forge-tokens` (ver `docs/linha-de-base.md`).
+use `bin/forge-tokens` (ver
+https://github.com/MatheusRibeir098/forge-claude/blob/master/docs/linha-de-base.md).
 
 Sem teto, o `dev` tende a rodar muitos turnos — daí o teto por hook. **Sua decomposição é
 uma das alavancas de custo mais fortes do Forge**, ao lado do modelo e do volume de leitura.
@@ -545,9 +583,9 @@ uma das alavancas de custo mais fortes do Forge**, ao lado do modelo e do volume
 | Fonte | Por que pesa | Como controlar |
 |---|---|---|
 | **Turnos por invocação** | cada turno reenvia o contexto acumulado | Tarefa atômica de verdade; `PARCIAL` no teto e re-loteio |
-| **Bash** | a saída de cada comando entra no contexto e é reenviada nos turnos seguintes | No briefing: `Read` (arquivo conhecido) e `command grep -rn`/`find` com filtro e limite, em vez de `cat`; filtrar na fonte (`Grep`/`Glob` estão liberados na sessão, mas podem faltar no runtime do subagente) |
+| **Bash** | a saída de cada comando entra no contexto e é reenviada nos turnos seguintes | No briefing: `Read` (arquivo conhecido) e `command grep -rn`/`find` com filtro e limite, em vez de `cat`; filtrar na fonte |
 | **`Read` de arquivo inteiro** | o arquivo todo fica no contexto pelo resto da invocação | Nomeie os arquivos, exija `limit`/`offset`, proíba releitura |
-| **Modelo** | modelos maiores consomem mais por invocação | `sonnet` padrão; opus só em arquitetura/Loop Travado. Os três já fixam `model` no frontmatter — não sobrescreva |
+| **Modelo** | modelos maiores custam mais por token | Siga "Modelo por papel": o frontmatter é o padrão; `model` na chamada `Agent` só nos casos da tabela |
 | **Lote acoplado** | agentes no mesmo módulo geram conflito e retrabalho | Arquivos disjuntos; tetos do plano de largura |
 | **Evidências visuais** | imagens ocupam contexto | Teto de 5/tarefa, você só lê o JSON. Não corte validação por economia |
 | **Varredura no seu próprio contexto** | o contexto principal cresce e é reenviado a cada turno | Delegue ao `scout`: o lixo da busca morre com ele |

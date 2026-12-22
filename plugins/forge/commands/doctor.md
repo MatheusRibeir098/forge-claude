@@ -16,6 +16,9 @@ Detecte o modo, pela raiz do projeto:
 
 Diga qual é e o que isso significa na prática para onde as coisas vão ser escritas.
 
+**Versão do Claude Code**: rode `claude --version`. O mínimo é 2.1.354, exigido para Opus 5.6 e
+Sonnet 5.6. Abaixo disso → `problema`, ação: o usuário roda `claude update`. Não atualize você.
+
 ## 2. Permissions
 
 O `.claude/settings.json` deste repositório tem o bloco do Forge? Verifique em especial o

@@ -30,6 +30,10 @@ export const meta = {
 // tester, status_final não depende dele) e um revisor sem retorno é ignorado (revisao: null).
 // briefing_revisor, se vier, substitui o texto de abertura; a lista de arquivos alterados é sempre anexada.
 //
+// status_final: PASSOU | FALHOU | BLOQUEADO | PARCIAL | SEM_TESTE | FALTA_TESTE. FALTA_TESTE é uma tarefa com
+// teste: 'nenhum' cujo dev entregou superfície testável: o hook require-tester.py vai cobrar o tester de qualquer
+// forma, então o resultado traz `motivo` ("modo browser|contrato: <arquivo ou comando que exige>").
+//
 // Todos os forge:dev do lote compartilham a mesma árvore de trabalho: não há worktree por dev neste workflow.
 // A proteção contra colisão é a disjunção de arquivos entre as tarefas, que quem monta o lote precisa garantir.
 
@@ -44,7 +48,19 @@ const MODOS_DE_TESTE = ['browser', 'contrato', 'nenhum']
 const FASE_IMPLEMENTACAO = 'Implementação'
 const FASE_VALIDACAO = 'Validação'
 
-const LISTA_DE_TEXTOS = { type: 'array', items: { type: 'string' } }
+// Réplica da classificação de plugins/forge/hooks/require-tester.py, que é a FONTE DA VERDADE (o runtime do workflow
+// não lê arquivos). Mudou lá, mude aqui: o teste de paridade em tests/test_workflows.mjs acusa a divergência.
+const RENDERIZAVEL = /\.(tsx|jsx|vue|svelte|html|css|scss|astro)$/i
+const DESCARTAVEL = [
+  /(^|\/)(tests?|__tests__|spec|specs|e2e|cypress|playwright)\/|(^|\/)test_[^/]+$|[._-](test|spec)\.[a-z0-9]+$|\.stories\.[a-z0-9]+$/i,
+  /(^|\/)\.github\/|(^|\/)((vite|vitest|webpack|rollup|jest|tailwind|postcss|babel|next|nuxt|svelte|astro|esbuild|tsup|karma|cypress|playwright)\.config\.[cm]?[jt]s|eslint\.config\.[cm]?[jt]s|\.eslintrc[\w.-]*|\.prettierrc[\w.-]*|tsconfig(\.[\w-]+)?\.json|jsconfig\.json|package(-lock)?\.json|pnpm-lock\.yaml|yarn\.lock|poetry\.lock|uv\.lock|pyproject\.toml|setup\.(py|cfg)|requirements[\w.-]*\.txt|Makefile|\.gitignore|\.editorconfig|\.npmrc|\.nvmrc)$/i,
+  /\.d\.ts$|(^|\/)types?\/|(^|\/)types?\.[cm]?[jt]s$/i,
+  /\.(md|mdx|rst|adoc|txt)$/i,
+]
+const MANIFESTO = /(^|\/)(package\.json|pyproject\.toml|setup\.(py|cfg)|requirements[\w.-]*\.txt|Makefile|(vite|webpack|rollup|next|nuxt|svelte|astro|esbuild|tsup)\.config\.[cm]?[jt]s)$/i
+const TOKENS_DE_CONTRATO = new Set('server servers handler handlers route routes router routers api apis endpoint endpoints controller controllers middleware mcp tool tools resolver resolvers graphql rest rpc grpc schema schemas migration migrations migrate seed seeds lambda lambdas webhook webhooks cli daemon worker workers'.split(' '))
+
+const LISTA_DE_TEXTOS ={ type: 'array', items: { type: 'string' } }
 
 const DEV_SCHEMA = {
   type: 'object',
@@ -290,6 +306,22 @@ function isProntoParaValidar(tarefa, dev) {
   return dev.status === 'PARCIAL' && dev.so_falta_validacao === true && dev.build_ok === true && tarefa.teste !== 'nenhum'
 }
 
+// Qual arquivo ou comando do retorno do dev exige tester, e em que modo; null sem superfície testável.
+function motivoParaTestar(dev) {
+  const limpar = (itens) => (itens ?? []).map((item) => item.trim()).filter(Boolean)
+  const arquivos = limpar(dev.arquivos_alterados).map((arquivo) => arquivo.replaceAll('\\', '/'))
+  const [comando] = limpar(dev.comandos_para_subir)
+  const relevantes = arquivos.filter((arquivo) => !DESCARTAVEL.some((padrao) => padrao.test(arquivo)))
+  const tela = relevantes.find((arquivo) => RENDERIZAVEL.test(arquivo))
+  if (tela && comando) return `modo browser: ${tela} é interface e há comando para subir (${comando})`
+  if (tela) return `modo contrato: ${tela} é interface, sem comando para subir`
+  const externo = relevantes.find((arquivo) => /\.ya?ml$/i.test(arquivo)
+    || arquivo.toLowerCase().split(/[^a-z0-9]+/).some((token) => TOKENS_DE_CONTRATO.has(token)))
+  if (externo) return `modo contrato: ${externo} é superfície externa`
+  const sobeAlgo = relevantes.length > 0 || arquivos.some((arquivo) => MANIFESTO.test(arquivo))
+  return comando && sobeAlgo ? `modo contrato: há comando para subir (${comando})` : null
+}
+
 // Devolve o status final quando o ciclo termina no dev; null quando segue para o tester.
 function encerramentoAposDev(tarefa, dev) {
   if (!dev) return 'BLOQUEADO'
@@ -298,7 +330,7 @@ function encerramentoAposDev(tarefa, dev) {
     return null
   }
   if (dev.status !== 'OK') return dev.status
-  if (tarefa.teste === 'nenhum') return 'SEM_TESTE'
+  if (tarefa.teste === 'nenhum') return motivoParaTestar(dev) ? 'FALTA_TESTE' : 'SEM_TESTE'
   return null
 }
 
@@ -313,6 +345,7 @@ function montarResultado(tarefa, { statusFinal, tentativas, dev, tester, revisao
     revisao: revisao ?? null,
     falta_do_dev: dev?.falta ?? [],
     proximo_briefing: dev?.proximo_briefing ?? null,
+    ...(statusFinal === 'FALTA_TESTE' ? { motivo: motivoParaTestar(dev) } : {}),
   }
 }
 
@@ -324,7 +357,7 @@ async function executarTarefa(tarefa) {
     const dev = await rodarDev(tarefa, briefing, tentativa)
     const paradaNoDev = encerramentoAposDev(tarefa, dev)
     if (paradaNoDev) {
-      if (paradaNoDev === 'SEM_TESTE' && tarefa.revisao) revisao = await rodarRevisor(tarefa, dev, tentativa)
+      if (['SEM_TESTE', 'FALTA_TESTE'].includes(paradaNoDev) && tarefa.revisao) revisao = await rodarRevisor(tarefa, dev, tentativa)
       return montarResultado(tarefa, { statusFinal: paradaNoDev, tentativas: tentativa, dev, tester, revisao })
     }
     const validacao = await validarERevisar(tarefa, dev, tentativa)

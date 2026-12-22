@@ -35,20 +35,39 @@ fábrica é o recomendado e siga se ele quiser continuar.
 2. **Gerar a spec**: escolha um nome (sugira um), crie
    `projects/<nome>/prompt.md` a partir de `${CLAUDE_PLUGIN_ROOT}/templates/prompt.template.md`. Aplique a skill
    `spec-driven` (critérios Given/When/Then). **Mostre ao usuário e confirme** antes de seguir.
-3. **Preparar o projeto**:
-   - Crie `projects/<nome>/` e a pasta de controle `projects/<nome>/.forge/`.
-   - Faça o scaffolding e instale dependências (`pnpm create vite`, `pnpm add ...`) — ver
-     skill `scaffolding` e o subagente `dev`.
-   - Copie `${CLAUDE_PLUGIN_ROOT}/templates/.npmrc` para a raiz do projeto e pré-aprove builds nativos no
-     package.json (`pnpm.onlyBuiltDependencies`).
-   - `git init` + commit inicial (mensagem em PT-BR). Perfil git: ver skill `git-profiles`.
-   > Observação: você pode instalar deps e rodar o scaffolding via Bash. A **escrita de código**
-   > (componentes, rotas, schema) é sempre do subagente `dev` — nunca escreva você mesmo.
-4. **Montar o backlog**: derive as tarefas atômicas do `prompt.md` para
-   `projects/<nome>/.forge/tasks.md` (ver skill `orchestrator`). Apresente o plano ao usuário.
-5. **Entrar no loop de execução** (a MESMA sessão assume o papel de monitor): siga a seção
-   **Loop de execução** abaixo e a skill `orchestrator`. Não lance processos externos para
-   coordenar subagentes.
+3. **Preparar a pasta**: crie `projects/<nome>/` e a pasta de controle
+   `projects/<nome>/.forge/` (só pastas; `mkdir`). **Não** faça scaffolding, `.gitignore`,
+   `.npmrc` nem `package.json` você mesmo: o hook barra a escrita do orquestrador no projeto, e
+   isso é trabalho do `dev`. Perfil git: ver skill `git-profiles`.
+4. **Montar o backlog e o controle** (crie os dois arquivos, `Write` em `.forge/`):
+   - `projects/<nome>/.forge/tasks.md` com as tarefas atômicas derivadas do `prompt.md` (formato
+     na skill `orchestrator`). A **T0 é o scaffolding, e quem a executa é o `dev`**: no briefing
+     dela, mande criar a estrutura e instalar as dependências (skill `scaffolding`), criar o
+     `.gitignore` do projeto (`node_modules`, `dist`, `.env`), copiar
+     `${CLAUDE_PLUGIN_ROOT}/templates/.npmrc` para a raiz do projeto e pré-aprovar builds
+     nativos em `package.json` (`pnpm.onlyBuiltDependencies`). Peça que **não** faça `git init`
+     nem commit.
+   - `projects/<nome>/.forge/progress.md` com o cabeçalho de estado (projeto, rodada, decisões,
+     bloqueios) e nenhum ciclo ainda. Os dois arquivos existem **antes** do primeiro despacho.
+   Apresente o plano ao usuário.
+5. **Entrar no loop de execução** (a MESMA sessão assume o papel de monitor): siga os passos
+   numerados da seção **Loop de execução** abaixo, começando por carregar a skill
+   `forge:orchestrator`. Não lance processos externos para coordenar subagentes.
+6. **Commit inicial** (feito por você, **dentro do loop**, assim que o `dev` entregar a T0 e o
+   `tester` ou o `build_ok` a aprovar; a T0 vai sozinha no primeiro lote): `git -C <caminho absoluto do
+   projeto> init` se ainda não houver `.git` (teste com `test -d <projeto>/.git`; nunca decida pelo
+   `git rev-parse`, que acha o repo da fábrica) e, em seguida, `git add` e commit em PT-BR com o
+   scaffolding e o `.forge/`. O `.gitignore` já existe porque o `dev` o criou; nunca rode
+   `git init` e commite antes disso, para não versionar `node_modules`. O `git rev-parse` dentro
+   da fábrica acha o `.git` da fábrica: o init seria pulado e o commit cairia no repo do Forge (o
+   hook `git-identidade-local` nega git que grava num `projects/<nome>` sem `.git` próprio).
+   **Antes do commit inicial, grave a identidade local**: pergunte o perfil ao usuário (skill
+   `git-profiles`) e rode `git -C <projeto> config user.name "<nome>"` e
+   `git -C <projeto> config user.email "<email>"` (o hook nega commit em repo sem `user.email`
+   local, inclusive com `init` e commit no mesmo comando). Todo git roda com
+   `git -C <caminho absoluto do projeto>`, nunca com `cd projeto && git ...` (o hook
+   volta-pasta-base devolve o cwd à raiz da fábrica e o commit cai no repo errado). O projeto
+   novo **nunca fica sem commit**: esse commit vem antes de qualquer tarefa de feature.
 
 ## Fluxo 2 — Fix/implementação
 
@@ -59,18 +78,41 @@ fábrica é o recomendado e siga se ele quiser continuar.
 1. **Identificar o projeto**: se a sessão já está aberta dentro de `<fábrica>/projects/<nome>/`,
    esse é o projeto (não liste `projects/`). Senão, liste `ls projects/`; fuzzy-match pelo
    nome/tema citado e confirme, ou peça o caminho se nada bater.
-2. **Preparar**: `git pull` antes de analisar (skill `safe-operations`). Para entender a
-   estrutura (entry points, package.json, banco), **invoque um `scout` por frente** em vez de
-   abrir os arquivos você mesmo — varredura no seu contexto é reenviada a cada turno. Ler,
-   entender ou analisar um projeto (conhecido ou não): **mínimo 3 scouts, um por frente**, na
-   mesma mensagem (ex.: dados e backend; front e UI; infra, testes e docs); pergunta pontual
-   de uma frente só: 1 scout. Faça antes o **plano de largura** (abaixo). Resuma ao usuário o
-   que eles devolverem.
-3. **Entender o pedido**: transforme o bug/feature em tarefas atômicas em
-   `projects/<nome>/.forge/tasks.md`.
-4. **Entrar no loop** (mesmo da seção **Loop de execução** abaixo, via skill `orchestrator`).
+2. **Preparar e ler o projeto com scouts** (passo obrigatório, antes de qualquer `dev`):
+   `git pull` antes de analisar (skill `safe-operations`). Para entender a estrutura (entry
+   points, package.json, banco), **despache os `scout` por frente** em vez de abrir os arquivos
+   você mesmo — varredura no seu contexto é reenviada a cada turno. Ler, entender ou analisar um
+   projeto (conhecido ou não): **mínimo 3 scouts, um por frente**, na mesma mensagem (ex.: dados
+   e backend; front e UI; infra, testes e docs); pergunta pontual de uma frente só: 1 scout.
+   Faça antes o **plano de largura** (abaixo). Resuma ao usuário o que eles devolverem; o `dev`
+   só é briefado depois disso, com o que os scouts acharam.
+3. **Entender o pedido e montar o controle**: transforme o bug/feature em tarefas atômicas em
+   `projects/<nome>/.forge/tasks.md` e garanta que `projects/<nome>/.forge/progress.md`
+   existe (crie com o cabeçalho de estado se faltar). Os dois arquivos existem antes do
+   primeiro despacho.
+4. **Entrar no loop** (seção **Loop de execução** abaixo): siga os passos numerados, começando
+   por carregar a skill `forge:orchestrator`.
 
 ## Loop de execução (Fluxos 1 e 2)
+
+**Siga estes passos, nesta ordem, a cada lote.** Não pule nenhum e não troque o caminho
+padrão pelo manual sem o motivo descrito no passo 4.
+
+1. **Carregue a skill `forge:orchestrator`** (ferramenta `Skill`; se ela não existir, leia o
+   `SKILL.md` dela com `Read`). É o primeiro passo do loop, antes de montar o primeiro briefing.
+2. **Confira o controle**: `.forge/tasks.md` e `.forge/progress.md` existem (se faltar o
+   `progress.md`, crie-o agora com o cabeçalho de estado) e o lote sai do `tasks.md`.
+3. **Plano de largura** (abaixo) e briefing auto-contido de cada tarefa (skill `orchestrator`).
+   **Dependência = lote separado.** Tarefa que depende de outra do mesmo plano (`depende de:` no `tasks.md`) vai num lote SEPARADO, só depois que a dependência voltar com PASSOU; nunca despache T0 e T1 juntas quando a T1 depende da T0.
+4. **Despache o lote pelo Workflow `forge:executar-lote`** (caminho padrão, argumento no
+   exemplo abaixo). Só use o **fallback manual com `Agent`** (seção "Fallback" abaixo) quando a
+   ferramenta Workflow não existir, estiver desligada (`disableWorkflows`) ou falhar por
+   infraestrutura; diga ao usuário em uma linha que está no fallback e por quê. Erro de
+   argumento ("tarefas inválidas") não é motivo de fallback: corrija os campos e chame de novo.
+5. **Registre o resultado em `.forge/progress.md`, tarefa a tarefa, nos DOIS caminhos** (resultado
+   do Workflow ou retorno dos `Agent` do fallback), antes de commitar: retorno do `dev`
+   (`build_ok`, arquivos), veredito do `tester` e contagem de tentativas. Depois aja conforme o
+   caso (lista abaixo).
 
 **Plano de largura antes de cada despacho.** Antes de montar o lote (e de qualquer `Agent` ou
 Workflow), escreva na sua mensagem até 3 linhas: (1) o que está **pronto agora**, isto é,
@@ -92,7 +134,16 @@ por lote (skill `orchestrator`, "Planejar a largura"):
 
 Com o lote pronto no `.forge/tasks.md`, monte o briefing auto-contido de cada tarefa (skill
 `orchestrator`) e **chame o Workflow `forge:executar-lote`** (ferramenta **Workflow**, pelo
-nome), passando em `args`:
+nome), passando em `args` exatamente estes nomes de campo (o script rejeita qualquer outro:
+`dev`, `tester`, `modo`, `titulo`, `arquivos` **não existem**; erro típico: "tarefas inválidas:
+T3. Exigido: id, briefing_dev, teste ..."). Exemplo mínimo válido, uma tarefa de contrato:
+
+```json
+{ "tarefas": [{ "id": "T3", "briefing_dev": "...", "teste": "contrato",
+                "briefing_tester": "..." }] }
+```
+
+Exemplo completo, com todos os campos opcionais:
 
 ```json
 { "tarefas": [{ "id": "T3", "briefing_dev": "...", "teste": "browser | contrato | nenhum",
@@ -101,6 +152,8 @@ nome), passando em `args`:
   "max_tentativas": 3, "max_paralelo": 6, "max_total": 12 }
 ```
 
+- `teste` é `browser`, `contrato` ou `nenhum`; `briefing_tester` é obrigatório quando
+  `teste` ≠ `nenhum`.
 - `max_total` é o teto **global** de agentes simultâneos do lote: padrão 12, corte 16; conta
   `dev`, `tester` (contrato e browser) e revisor.
 - `max_paralelo` limita cada papel (`dev`, `tester` de `contrato`, revisor): padrão 6, mínimo
@@ -126,9 +179,11 @@ nome), passando em `args`:
 - Acompanhamento em `/workflows`.
 
 Ao receber o resultado (`status_final` por tarefa), atualize o `.forge/progress.md` tarefa a
-tarefa e aja conforme o caso:
+tarefa (passo 5) e aja conforme o caso:
 
-- **PASSOU** → marque `[x]` no `tasks.md` e faça o commit (PT-BR). Antes, olhe `falta_do_dev`:
+- **PASSOU** → marque `[x]` no `tasks.md` e faça o commit (PT-BR) com `git -C <caminho absoluto do
+  projeto> ...`, nunca `cd projeto && git ...` (o hook volta-pasta-base devolve o cwd à raiz da
+  fábrica e o commit cai no repositório errado). Antes, olhe `falta_do_dev`:
   se trouxer algo além de validação visual ou funcional, não marque como pronto; re-lote o que falta.
 - **PARCIAL** → re-lote com o `proximo_briefing` embutido (skill `orchestrator`, "Revisão do
   retorno do dev").
@@ -138,9 +193,11 @@ tarefa e aja conforme o caso:
   Nunca conta como aprovação.
 - **SEM_TESTE** → só para tarefa sem superfície testável (refactor puro, tipo, script interno);
   a prova ali é o `build_ok` e a leitura do diff.
+- **FALTA_TESTE** → a tarefa veio com `teste: nenhum`, mas o `dev` tocou superfície testável.
+  Despache o `tester` no modo sugerido no campo `motivo` antes de marcar como pronta.
 
-**Fallback.** Se a ferramenta Workflow não existir ou estiver desligada (`disableWorkflows`,
-CLI antiga), faça o loop manual com `Agent`: `dev` → `tester` → avaliação, um `Agent` por
+**Fallback.** Só quando a ferramenta Workflow não existir, estiver desligada (`disableWorkflows`,
+CLI antiga) ou falhar por infraestrutura (e avisando o usuário), faça o loop manual com `Agent`: `dev` → `tester` → avaliação, um `Agent` por
 tarefa do lote na mesma mensagem, com o mesmo plano de largura e os mesmos tetos. Quando um
 `dev` volta, o `tester` dele e o próximo lote de devs prontos saem **na mesma mensagem**. A
 **fila de navegador vale aqui também**: um `tester` em modo `browser` por vez (há um Chrome
@@ -149,7 +206,9 @@ tarefa que pede revisor, despache um `forge:scout` que lê o diff contra o aceit
 `tester`. Lembre que o `Agent` roda em background e **o retorno chega
 depois, como notificação**, não como resultado da chamada: não responda ao usuário como se a
 tarefa tivesse terminado antes de receber o retorno. O hook `require-tester` barra o fim do
-turno quando há entrega do `dev` sem `tester`.
+turno quando há entrega do `dev` sem `tester`. **No fallback, o passo 5 continua valendo:** a
+cada retorno de `dev` e `tester`, registre em `.forge/progress.md` o que voltou (build, veredito,
+tentativas) antes de commitar ou despachar a correção.
 
 ## Fluxo 3 — Investigar/Analisar
 
@@ -166,7 +225,9 @@ repositório. **Read-only por padrão** — não abre o loop `dev`→`tester`.
    independentes que se sobrepõem em escopo viram uma só, e uma pergunta que cabe em duas
    fontes (ex.: logs e banco) vira duas frentes. Ler/entender/analisar um projeto (conhecido
    ou não): mínimo 3 scouts, um por frente; pergunta pontual de uma frente só: 1 scout. Faça
-   o plano de largura antes.
+   o plano de largura antes. **Mesmo uma pergunta de uma frente só passa pelo Workflow
+   `forge:investigar`**: é ele que roda o scout cético que confere os achados. Não chame um
+   scout direto por `Agent` para economizar: sem o cético, achado errado chega ao usuário como fato.
 
    ```json
    { "pergunta": "...", "frentes": [{ "titulo": "...", "escopo": "..." }] }
@@ -215,6 +276,7 @@ repositório. **Read-only por padrão** — não abre o loop `dev`→`tester`.
   `comandos_para_subir`) valida no Chrome real via `claude-in-chrome`, serial, teto de 5
   evidências; modo `contrato` (MCP/CLI/API/YAML/schema/infra) chama as tools de verdade e
   confere o critério de aceite do `tasks.md`, zero prints. Sem `tester`, a tarefa não foi
-  validada. O `dev` roda em `sonnet`; peça opus só em arquitetura ou Loop Travado.
+  validada. O `dev` roda em `sonnet`; opus só em arquitetura ou Loop Travado, e se pede pelo
+  parâmetro `model: "opus"` da chamada `Agent` (skill `orchestrator`, "Modelo por papel").
 - Regra do Loop Travado (skill `orchestrator`): 3 falhas na mesma tarefa → reformule; se
   persistir → pare e pergunte ao usuário.

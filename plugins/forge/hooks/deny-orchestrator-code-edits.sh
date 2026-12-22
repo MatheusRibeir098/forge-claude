@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PreToolUse (Write|Edit|NotebookEdit): impõe o invariante "o Forge/orquestrador não escreve
+# PreToolUse (Write|Edit|MultiEdit|NotebookEdit): impõe o invariante "o Forge/orquestrador não escreve
 # código de produto". Subagentes (dev/tester) escrevem livremente, em qualquer modo.
 #
 # Distinção medida na CLI 2.1.331: o payload do PreToolUse traz "agent_id" (e "agent_type")
@@ -10,7 +10,7 @@
 # A decisão de caminho (modos, allowlist, exceção do /forge:setup) vive em
 # lib/decisao_escrita.py e é COMPARTILHADA com deny-orchestrator-bash-writes.py (escrita via
 # Bash), para que as duas regras nunca divirjam. Resumo dos TRÊS modos, detectados pela raiz da
-# sessão (cwd do payload, senão CLAUDE_PROJECT_DIR):
+# sessão (CLAUDE_PROJECT_DIR, senão o toplevel git do cwd do payload, senão o cwd):
 #   fábrica     — raiz tem `projects/` E `templates/prompt.template.md` (layout do
 #                 Forge como fábrica standalone). Allowlist igual à de sempre:
 #                 */.forge/*, */prompt.md, */templates/*, *.md, *.markdown — em qualquer
@@ -30,40 +30,8 @@
 #   .claude/settings.local.json, projects/.gitkeep, templates/.npmrc), só na raiz do projeto.
 #                 Não pode escrever código-fonte.
 #
-# O payload chega pelo stdin e é repassado ao Python por variável de ambiente.
+# O payload chega pelo stdin e segue, também pelo stdin, para o deny-orchestrator-code-edits.py.
+# Nunca por variável de ambiente: um Write/Edit acima de ~128 KiB estoura MAX_ARG_STRLEN no
+# execve, o hook sai com 126 e, com `onFailure: block`, toda escrita grande ficaria bloqueada.
 
-HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-payload=$(cat)
-
-FORGE_HOOK_LIB="$HOOK_DIR/lib" FORGE_HOOK_PAYLOAD="$payload" python3 -c '
-import json, os, sys
-
-sys.dont_write_bytecode = True
-sys.path.insert(0, os.environ["FORGE_HOOK_LIB"])
-from decisao_escrita import avalia_escrita, raiz_do_payload
-
-try:
-    d = json.loads(os.environ.get("FORGE_HOOK_PAYLOAD", ""))
-except Exception:
-    sys.exit(0)  # payload ilegível: não bloqueia
-
-# Subagente (dev/tester): livre (avalia_escrita já o libera).
-# NotebookEdit traz o alvo em notebook_path; Write/Edit, em file_path.
-tool_input = d.get("tool_input") or {}
-file_path = tool_input.get("file_path") or tool_input.get("notebook_path") or ""
-decisao = avalia_escrita(file_path, raiz_do_payload(d), subagente=bool(d.get("agent_id")))
-if decisao.liberado:
-    sys.exit(0)
-
-reason = (
-    f"O Forge (orquestrador) não escreve código de produto. Modo detectado: {decisao.modo}. "
-    f"Permitido neste modo: {decisao.permitido_desc}. Monte um briefing e invoque o subagente "
-    "dev via ferramenta Agent."
-)
-print(json.dumps({"hookSpecificOutput": {
-    "hookEventName": "PreToolUse",
-    "permissionDecision": "deny",
-    "permissionDecisionReason": reason,
-}}))
-sys.exit(0)
-'
+exec python3 "$(dirname "${BASH_SOURCE[0]}")/deny-orchestrator-code-edits.py"

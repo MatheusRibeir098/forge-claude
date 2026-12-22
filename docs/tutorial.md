@@ -5,6 +5,8 @@ Este é o passo a passo prático. Para entender *por que* a ferramenta é assim,
 
 ## 1. Instalar (uma vez por máquina)
 
+Requisito: Claude Code 2.1.354 ou mais novo (confira com `claude --version`).
+
 Dentro do Claude Code:
 
 ```
@@ -125,6 +127,8 @@ banco.
   validado e por quê.
 - **`PARCIAL` não é erro.** Quando um `dev` bate no teto de turnos, ele devolve o que fez e o
   Forge re-loteia o resto. É o caminho esperado para tarefa grande.
+- **Sem validação, você fica sabendo.** Se o turno terminar com entrega sem `PASSOU` do `tester`,
+  aparece o aviso "Entrega sem validação do tester".
 - **Loop Travado:** o mesmo erro três vezes → ele reformula; se persistir, **para e te
   pergunta** em vez de insistir.
 

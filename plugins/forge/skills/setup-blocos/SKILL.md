@@ -3,11 +3,13 @@ name: setup-blocos
 description: Use no comando /forge:setup — traz o bloco canônico de permissions (allow/ask/deny) para .claude/settings.json, o bloco canônico de invariantes para o CLAUDE.md, o modelo canônico da skill opcional de usuário credenciais-ambiente (mapa local de credenciais da máquina, só ponteiros, sem segredos, gerada só se o usuário pedir), o algoritmo de merge que preserva o que já existe no repo ou na máquina, a receita para criar a fábrica de projetos do zero e o passo a passo para oferecer a instalação do rtk. Não sobrescreve nada sozinho.
 ---
 
-> ⚠️ **Escreva com `Write`/`Edit`, nunca por `Bash`.** O hook do Forge libera, na raiz do
-> projeto, exatamente os arquivos que este comando precisa criar (`.claude/settings.json`,
-> `.gitignore`, `projects/.gitkeep`, `CLAUDE.md`). Se algum for barrado, isso é um bug do
-> hook — **reporte, não contorne por `Bash`**: escrever por fora fura o invariante por um
-> caminho que o hook não vê, e ninguém fica sabendo.
+> ⚠️ **Escreva com `Write`/`Edit`, nunca por `Bash`.** O hook do Forge não barra, na raiz do
+> projeto, os arquivos que este comando precisa criar (`.claude/settings.json`, `.gitignore`,
+> `projects/.gitkeep`, `CLAUDE.md`). **Mas o Claude Code, por conta própria, pede aprovação ao
+> usuário para gravar `.claude/settings.json` e `CLAUDE.md`** (arquivos sensíveis), com o hook
+> liberando ou não: avise antes que vai aparecer um pedido de aprovação e que ele deve aprová-lo.
+> Se um hook do Forge barrar algum desses arquivos, isso é um bug do hook — **reporte, não
+> contorne por `Bash`**: escrever por fora fura o invariante por um caminho que o hook não vê.
 
 # Setup do Forge num repositório
 
@@ -19,7 +21,7 @@ sem apagar nada que o usuário já tenha.
 
 ## Bloco canônico de permissions
 
-O bloco abaixo é a fonte canônica (43 `allow` / 6 `ask` / 3 `deny`). O `ask` cobre operações destrutivas ou de rede que exigem confirmação
+O bloco abaixo é a fonte canônica (41 `allow` / 6 `ask` / 3 `deny`). O `ask` cobre operações destrutivas ou de rede que exigem confirmação
 explícita (`git push`, `rm -r` e variantes, `killall`). O `allow` libera leitura, git de
 baixo risco, gerenciadores de pacote e as variantes `rtk` (opcional — só fazem sentido se
 `rtk` estiver no `PATH`). O `deny` traz só o mínimo genérico: `git push` forçado (`--force`, `-f`,
@@ -38,8 +40,6 @@ fácil; a ferramenta precisa parar e pedir confirmação em vez de executar sozi
     "defaultMode": "default",
     "allow": [
       "Read",
-      "Glob",
-      "Grep",
       "WebSearch",
       "WebFetch",
       "Task",
@@ -97,6 +97,11 @@ fácil; a ferramenta precisa parar e pedir confirmação em vez de executar sozi
   }
 }
 ```
+
+`Glob` e `Grep` não estão no `allow` de propósito: não existem como ferramentas no Claude Code
+atual (2.1.x), onde a busca é feita por `Bash` (`command grep -rn`, `find`). Ninguém no plugin
+lê essas chaves do bloco (os hooks só usam os nomes nos matchers), então a ausência não
+quebra nada; em runtime antigo que ainda as tenha, o pedido de permissão aparece uma vez.
 
 As duas entradas `Workflow(...)` liberam os workflows do plugin (`/forge:executar-lote` e
 `/forge:investigar`). Nota: a doc documenta `Workflow(<nome>)` para workflow salvo; a forma com
@@ -420,7 +425,8 @@ precisa estar no `PATH` e que dá para conferir com `rtk --version`.
 
 **Seja honesto sobre o ganho — ele é opcional e varia.** O ganho depende do perfil de comandos
 de cada projeto e pode ficar bem abaixo dos "60–90%" que a ferramenta anuncia; vale medir
-(`docs/linha-de-base.md`, `forge-tokens`); quais comandos ele comprime e em que medida está
+(https://github.com/MatheusRibeir098/forge-claude/blob/master/docs/linha-de-base.md,
+`forge-tokens`); quais comandos ele comprime e em que medida está
 na documentação do próprio rtk. As regras de briefing dos agentes (`Read` para arquivo
 conhecido, `command grep -rn`/`find` com filtro e limite, ver invariante 6 do `CLAUDE.md` da
 fábrica) também reduzem token e não dependem do rtk.
